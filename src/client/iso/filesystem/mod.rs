@@ -1,6 +1,9 @@
 use std::io::{Read, Seek, SeekFrom};
 
-use crate::client::iso::{BYTES_PER_SECTOR, Iso9660SectorType, IsoSector, IsoStandardIdentifier};
+use crate::client::iso::{
+    BYTES_PER_SECTOR, Iso9660SectorType, IsoSector, IsoStandardIdentifier,
+    encoding::{write_u16_le_be, write_u32_le_be},
+};
 
 pub mod entry;
 pub mod image;
@@ -345,6 +348,30 @@ impl FileSystemRecord {
         })
     }
 
+    pub fn to_bytes(&self) -> Result<Vec<u8>, FileSystemRecordWriteError> {
+        let name = self.file_identifier.as_bytes();
+        let name_len =
+            u8::try_from(name.len()).map_err(|_| FileSystemRecordWriteError::NameTooLong)?;
+        let padding = usize::from(name.len() % 2 == 0);
+        let total = DIRECTORY_RECORD_FIXED_LEN + name.len() + padding + self.system_use.len();
+        let len = u8::try_from(total).map_err(|_| FileSystemRecordWriteError::RecordTooLong)?;
+
+        let mut b = vec![0u8; total];
+        b[0] = len;
+        b[1] = self.extended_attr_record_len;
+        write_u32_le_be(&mut b[2..10], self.location_of_extent.0);
+        write_u32_le_be(&mut b[10..18], self.data_length);
+        b[18..25].copy_from_slice(&self.recording_date_time.to_bytes());
+        b[25] = self.file_flags;
+        b[26] = self.file_unit_size_interleaved_mode;
+        b[27] = self.interleave_gap_size;
+        write_u16_le_be(&mut b[28..32], self.volume_sequence_number);
+        b[32] = name_len;
+        b[33..33 + name.len()].copy_from_slice(name);
+        b[33 + name.len() + padding..].copy_from_slice(&self.system_use);
+        Ok(b)
+    }
+
     pub fn is_directory(&self) -> bool {
         return self.file_flags & (FileBitFlags::IsDirectory as u8) != 0;
     }
@@ -371,6 +398,16 @@ pub enum FileSystemRecordIdentifier {
     /// For normal ISO 9660, this is a subset of ASCII. For Joliet / Rock Ridge, this can be
     /// UCS-2 / UTF-16.
     FileOrDir(Vec<u8>),
+}
+
+impl FileSystemRecordIdentifier {
+    pub fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::SelfDir => &[0],
+            Self::ParentDir => &[1],
+            Self::FileOrDir(name) => name,
+        }
+    }
 }
 
 /// Can be converted into an [`IsoError::Malformed`] with [`FileSystemRecordParseError::at_sector`]
@@ -418,6 +455,39 @@ impl std::fmt::Display for FileSystemRecordParseError {
 }
 
 impl std::error::Error for FileSystemRecordParseError {}
+
+/// Can be converted into an [`IsoError::Malformed`] with [`FileSystemRecordWriteError::at_sector`]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileSystemRecordWriteError {
+    /// The name cannot have a length above u8.
+    NameTooLong,
+    /// The record cannot have a length above u8.
+    RecordTooLong,
+}
+
+impl FileSystemRecordWriteError {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NameTooLong => "Record name must be within u8 length",
+            Self::RecordTooLong => "Directory record must be within u8 length",
+        }
+    }
+
+    pub fn at_sector(self, sector: AbsoluteSector) -> IsoError {
+        IsoError::Malformed {
+            sector,
+            what: self.as_str(),
+        }
+    }
+}
+
+impl std::fmt::Display for FileSystemRecordWriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::error::Error for FileSystemRecordWriteError {}
 
 /// Bitflags for file / directory information for a filesystem entry.
 /// The comments on the members are taken straight from https://wiki.osdev.org/ISO_9660
@@ -478,6 +548,18 @@ impl FileSystemDateTime {
             second,
             gmt_offset: i8::from_ne_bytes([gmt_offset]),
         }
+    }
+
+    pub fn to_bytes(self) -> [u8; 7] {
+        [
+            self.years_since_1900,
+            self.month_of_year,
+            self.day_of_month,
+            self.hour,
+            self.minute,
+            self.second,
+            self.gmt_offset.to_ne_bytes()[0],
+        ]
     }
 }
 
