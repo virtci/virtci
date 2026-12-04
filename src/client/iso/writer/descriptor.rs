@@ -386,33 +386,18 @@ impl std::error::Error for DecDateTimeErr {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client::iso::filesystem::{
-        FileBitFlags, FileSystemDateTime, FileSystemRecordIdentifier,
-    };
+    use crate::client::iso::filesystem::{FileSystemDateTime, FileSystemRecordIdentifier};
 
     fn root_record(system_use: Vec<u8>) -> FileSystemRecord {
-        FileSystemRecord {
-            len: 0, // ignored by to_bytes
-            extended_attr_record_len: 0,
-            location_of_extent: AbsoluteSector(23),
-            data_length: 2048,
-            recording_date_time: FileSystemDateTime {
-                years_since_1900: 126,
-                month_of_year: 1,
-                day_of_month: 1,
-                hour: 0,
-                minute: 0,
-                second: 0,
-                gmt_offset: 0,
-            },
-            file_flags: FileBitFlags::IsDirectory as u8,
-            file_unit_size_interleaved_mode: 0,
-            interleave_gap_size: 0,
-            volume_sequence_number: 1,
-            file_name_length: 0, // ignored by to_bytes
-            file_identifier: FileSystemRecordIdentifier::SelfDir,
-            system_use,
-        }
+        let mut record = FileSystemRecord::new_directory(
+            FileSystemRecordIdentifier::SelfDir,
+            AbsoluteSector(23),
+            2048,
+            FileSystemDateTime::from_bytes([126, 1, 1, 0, 0, 0, 0]),
+        )
+        .unwrap();
+        record.system_use = system_use;
+        record
     }
 
     fn fields(root: &FileSystemRecord) -> VolumeDescriptorFields<'_> {

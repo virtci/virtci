@@ -7,6 +7,7 @@ use crate::client::iso::{
 };
 
 pub mod descriptor;
+pub mod names;
 
 /// Build an ISO as Iso9660 + Joliet.
 pub struct IsoBuilder {

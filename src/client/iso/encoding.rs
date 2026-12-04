@@ -212,10 +212,6 @@ pub fn is_a_characters(s: &str) -> bool {
         })
 }
 
-pub fn is_valid_iso9660_file_path(path: &str) -> Option<Vec<String>> {
-    todo!()
-}
-
 /// Writes `num` into `buf[0..4]` as little endian representation followed by big endian representation.
 pub fn write_u16_le_be(buf: &mut [u8], num: u16) {
     buf[0..2].copy_from_slice(&num.to_le_bytes());
