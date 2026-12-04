@@ -348,12 +348,91 @@ impl FileSystemRecord {
         })
     }
 
+    /// A directory record for writing, such as `.`, `..`, or a subdirectory. `len` and
+    /// `file_name_length` are computed from `identifier`; no system use, no extended attributes.
+    pub fn new_directory(
+        identifier: FileSystemRecordIdentifier,
+        extent: AbsoluteSector,
+        data_length: u32,
+        recorded: FileSystemDateTime,
+    ) -> Result<Self, FileSystemRecordWriteError> {
+        Self::new_for_writing(
+            identifier,
+            extent,
+            data_length,
+            recorded,
+            FileBitFlags::IsDirectory as u8,
+        )
+    }
+
+    /// A file record for writing. `name` is the already encoded identifier, such as
+    /// `b"USER_DAT.;1"` or UCS-2 BE `user-data`. An empty file conventionally has extent 0.
+    pub fn new_file(
+        name: Vec<u8>,
+        extent: AbsoluteSector,
+        data_length: u32,
+        recorded: FileSystemDateTime,
+    ) -> Result<Self, FileSystemRecordWriteError> {
+        Self::new_for_writing(
+            FileSystemRecordIdentifier::FileOrDir(name),
+            extent,
+            data_length,
+            recorded,
+            0,
+        )
+    }
+
+    fn new_for_writing(
+        file_identifier: FileSystemRecordIdentifier,
+        location_of_extent: AbsoluteSector,
+        data_length: u32,
+        recording_date_time: FileSystemDateTime,
+        file_flags: u8,
+    ) -> Result<Self, FileSystemRecordWriteError> {
+        let name = file_identifier.as_bytes();
+        // `[0]` and `[1]` are `.` and `..`, which have their own identifier variants.
+        if matches!(
+            (&file_identifier, name),
+            (FileSystemRecordIdentifier::FileOrDir(_), [] | [0 | 1])
+        ) {
+            return Err(FileSystemRecordWriteError::InvalidName);
+        }
+        let file_name_length =
+            u8::try_from(name.len()).map_err(|_| FileSystemRecordWriteError::NameTooLong)?;
+        let len = u8::try_from(Self::encoded_len(name.len(), 0))
+            .map_err(|_| FileSystemRecordWriteError::RecordTooLong)?;
+        Ok(Self {
+            len,
+            extended_attr_record_len: 0,
+            location_of_extent,
+            data_length,
+            recording_date_time,
+            file_flags,
+            file_unit_size_interleaved_mode: 0,
+            interleave_gap_size: 0,
+            volume_sequence_number: 1,
+            file_name_length,
+            file_identifier,
+            system_use: Vec::new(),
+        })
+    }
+
+    /// Serialized size of a record with an identifier of `identifier_len` bytes: the fixed part,
+    /// the identifier, a pad byte when the identifier length is even, then the system use area.
+    /// Not checked against the 255-byte limit; [`FileSystemRecord::to_bytes`] does that.
+    pub const fn encoded_len(identifier_len: usize, system_use_len: usize) -> usize {
+        let padding = if identifier_len % 2 == 0 { 1 } else { 0 };
+        DIRECTORY_RECORD_FIXED_LEN + identifier_len + padding + system_use_len
+    }
+
+    /// Serializes the record. `len` and `file_name_length` are recomputed from the identifier and
+    /// system use, not taken from the struct.
     pub fn to_bytes(&self) -> Result<Vec<u8>, FileSystemRecordWriteError> {
         let name = self.file_identifier.as_bytes();
         let name_len =
             u8::try_from(name.len()).map_err(|_| FileSystemRecordWriteError::NameTooLong)?;
         let padding = usize::from(name.len() % 2 == 0);
-        let total = DIRECTORY_RECORD_FIXED_LEN + name.len() + padding + self.system_use.len();
+        let total = Self::encoded_len(name.len(), self.system_use.len());
         let len = u8::try_from(total).map_err(|_| FileSystemRecordWriteError::RecordTooLong)?;
 
         let mut b = vec![0u8; total];
@@ -463,6 +542,8 @@ pub enum FileSystemRecordWriteError {
     NameTooLong,
     /// The record cannot have a length above u8.
     RecordTooLong,
+    /// A file or directory name that is empty, or is `[0x00]` / `[0x01]` (reserved for `.` / `..`).
+    InvalidName,
 }
 
 impl FileSystemRecordWriteError {
@@ -470,6 +551,7 @@ impl FileSystemRecordWriteError {
         match self {
             Self::NameTooLong => "Record name must be within u8 length",
             Self::RecordTooLong => "Directory record must be within u8 length",
+            Self::InvalidName => "Record name must not be empty, 0x00 or 0x01",
         }
     }
 
@@ -700,5 +782,121 @@ pub(crate) mod tests {
                 ..
             }
         ));
+    }
+
+    /// 2026-08-26 12:30:45 GMT-2, the same date [`record_bytes`] writes.
+    fn record_date() -> FileSystemDateTime {
+        FileSystemDateTime::from_bytes([126, 8, 26, 12, 30, 45, 0xF8])
+    }
+
+    #[test]
+    fn encoded_len_examples() {
+        assert_eq!(FileSystemRecord::encoded_len(1, 0), 34); // `.` / `..`
+        assert_eq!(FileSystemRecord::encoded_len(11, 0), 44); // USER_DAT.;1
+        assert_eq!(FileSystemRecord::encoded_len(18, 0), 52); // Joliet user-data
+        assert_eq!(FileSystemRecord::encoded_len(28, 0), 62); // Joliet network-config
+        assert_eq!(FileSystemRecord::encoded_len(13, 2), 48);
+    }
+
+    #[test]
+    fn new_file_matches_reference_bytes() {
+        let record = FileSystemRecord::new_file(
+            b"USER_DAT.;1".to_vec(),
+            AbsoluteSector(27),
+            1635,
+            record_date(),
+        )
+        .unwrap();
+        let bytes = record.to_bytes().unwrap();
+        assert_eq!(bytes, record_bytes(b"USER_DAT.;1", 0, 27, 1635, &[]));
+        assert_eq!(record.len as usize, bytes.len());
+        assert_eq!(record.file_name_length, 11);
+        assert!(record.is_file());
+    }
+
+    #[test]
+    fn new_directory_matches_reference_bytes() {
+        for (identifier, name) in [
+            (FileSystemRecordIdentifier::SelfDir, &[0u8][..]),
+            (FileSystemRecordIdentifier::ParentDir, &[1u8][..]),
+            (
+                FileSystemRecordIdentifier::FileOrDir(b"DRIVERS".to_vec()),
+                &b"DRIVERS"[..],
+            ),
+        ] {
+            let record = FileSystemRecord::new_directory(
+                identifier,
+                AbsoluteSector(23),
+                2048,
+                record_date(),
+            )
+            .unwrap();
+            let bytes = record.to_bytes().unwrap();
+            assert_eq!(
+                bytes,
+                record_bytes(name, FileBitFlags::IsDirectory as u8, 23, 2048, &[])
+            );
+            assert_eq!(record.len as usize, bytes.len());
+            assert!(record.is_directory());
+        }
+    }
+
+    #[test]
+    fn new_record_round_trips_through_parse() {
+        let joliet_name = b"\0u\0s\0e\0r\0-\0d\0a\0t\0a".to_vec();
+        let record = FileSystemRecord::new_file(
+            joliet_name.clone(),
+            AbsoluteSector(27),
+            1635,
+            record_date(),
+        )
+        .unwrap();
+        let parsed = FileSystemRecord::parse(&record.to_bytes().unwrap()).unwrap();
+        assert_eq!(parsed.len, record.len);
+        assert_eq!(parsed.file_name_length, record.file_name_length);
+        assert_eq!(parsed.location_of_extent, AbsoluteSector(27));
+        assert_eq!(parsed.data_length, 1635);
+        assert!(matches!(
+            parsed.file_identifier,
+            FileSystemRecordIdentifier::FileOrDir(ref n) if *n == joliet_name
+        ));
+        assert!(parsed.system_use.is_empty());
+    }
+
+    #[test]
+    fn new_record_rejects_invalid_names() {
+        for name in [vec![], vec![0], vec![1]] {
+            assert_eq!(
+                FileSystemRecord::new_file(name.clone(), AbsoluteSector(0), 0, record_date())
+                    .unwrap_err(),
+                FileSystemRecordWriteError::InvalidName,
+                "{name:?}"
+            );
+            assert_eq!(
+                FileSystemRecord::new_directory(
+                    FileSystemRecordIdentifier::FileOrDir(name),
+                    AbsoluteSector(0),
+                    2048,
+                    record_date()
+                )
+                .unwrap_err(),
+                FileSystemRecordWriteError::InvalidName
+            );
+        }
+        // 255 - 33 = 222 bytes of identifier max; 222 is even so it needs a pad byte: 256.
+        assert_eq!(
+            FileSystemRecord::new_file(vec![b'A'; 222], AbsoluteSector(0), 0, record_date())
+                .unwrap_err(),
+            FileSystemRecordWriteError::RecordTooLong
+        );
+        assert!(
+            FileSystemRecord::new_file(vec![b'A'; 221], AbsoluteSector(0), 0, record_date())
+                .is_ok()
+        );
+        assert_eq!(
+            FileSystemRecord::new_file(vec![b'A'; 256], AbsoluteSector(0), 0, record_date())
+                .unwrap_err(),
+            FileSystemRecordWriteError::NameTooLong
+        );
     }
 }
