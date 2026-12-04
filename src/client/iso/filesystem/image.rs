@@ -3,8 +3,6 @@ use std::io::Seek;
 use std::io::SeekFrom;
 use std::io::Write;
 
-use crate::client::iso::BYTES_PER_SECTOR;
-use crate::client::iso::IsoSector;
 use crate::client::iso::encoding::Iso9660NameEncoding;
 use crate::client::iso::filesystem::AbsoluteSector;
 use crate::client::iso::filesystem::DIRECTORY_RECORD_MIN_LEN;
@@ -20,6 +18,7 @@ use crate::client::iso::filesystem::entry::EntryKind;
 use crate::client::iso::filesystem::entry::group_into_entries;
 use crate::client::iso::filesystem::entry::read_directory_records;
 use crate::client::iso::filesystem::read_sector;
+use crate::client::iso::sector::BYTES_PER_SECTOR;
 
 pub const VOLUME_ID_OFFSET_START: usize = 40;
 pub const VOLUME_ID_OFFSET_END: usize = 72;
@@ -312,89 +311,6 @@ mod tests {
     use crate::client::iso::filesystem::{FileBitFlags, tests::record_bytes};
 
     const DIR: u8 = FileBitFlags::IsDirectory as u8;
-
-    fn joliet(name: &str) -> Vec<u8> {
-        name.encode_utf16().flat_map(u16::to_be_bytes).collect()
-    }
-
-    #[test]
-    fn strip_version_examples() {
-        assert_eq!(strip_version("GRUB.CFG;1"), "GRUB.CFG");
-        assert_eq!(strip_version("README.;1"), "README");
-        assert_eq!(strip_version("grub.cfg"), "grub.cfg");
-        assert_eq!(strip_version("a.;x"), "a.;x");
-    }
-
-    #[test]
-    fn strip_version_keeps_trailing_dot_without_version() {
-        assert_eq!(strip_version("a."), "a.");
-        assert_eq!(strip_version("a;"), "a;");
-        assert_eq!(strip_version("A;32767"), "A");
-    }
-
-    #[test]
-    fn decode_iso9660_strips_version() {
-        let enc = Iso9660NameEncoding::Iso9660;
-        assert_eq!(enc.decode(b"GRUB.CFG;1").unwrap(), "GRUB.CFG");
-        assert_eq!(enc.decode(b"README.;1").unwrap(), "README");
-        assert_eq!(enc.decode(b"BOOT").unwrap(), "BOOT");
-    }
-
-    #[test]
-    fn decode_iso9660_rejects_non_ascii() {
-        assert_eq!(
-            Iso9660NameEncoding::Iso9660.decode(&[0xC3, 0xA9]),
-            Err(NameDecodeError::NotAscii)
-        );
-    }
-
-    #[test]
-    fn decode_joliet_ucs2_be() {
-        let enc = Iso9660NameEncoding::Joliet;
-        assert_eq!(enc.decode(&joliet("grub.cfg;1")).unwrap(), "grub.cfg");
-        assert_eq!(enc.decode(&joliet("user-data")).unwrap(), "user-data");
-        assert_eq!(enc.decode(&joliet("café_日本")).unwrap(), "café_日本");
-    }
-
-    #[test]
-    fn decode_joliet_rejects_odd_length() {
-        assert_eq!(
-            Iso9660NameEncoding::Joliet.decode(&[0, b'a', 0]),
-            Err(NameDecodeError::OddJolietLength)
-        );
-    }
-
-    #[test]
-    fn decode_joliet_rejects_unpaired_surrogate() {
-        assert_eq!(
-            Iso9660NameEncoding::Joliet.decode(&[0xD8, 0x00, 0, b'a']),
-            Err(NameDecodeError::InvalidUtf16)
-        );
-    }
-
-    #[test]
-    fn decode_rejects_empty_name_after_stripping() {
-        assert_eq!(
-            Iso9660NameEncoding::Iso9660.decode(b".;1"),
-            Err(NameDecodeError::Empty)
-        );
-        assert_eq!(
-            Iso9660NameEncoding::Joliet.decode(&joliet(";1")),
-            Err(NameDecodeError::Empty)
-        );
-    }
-
-    #[test]
-    fn decode_rejects_slash_and_nul() {
-        assert_eq!(
-            Iso9660NameEncoding::Joliet.decode(&joliet("a/b")),
-            Err(NameDecodeError::ForbiddenCharacter)
-        );
-        assert_eq!(
-            Iso9660NameEncoding::Iso9660.decode(b"A\0B"),
-            Err(NameDecodeError::ForbiddenCharacter)
-        );
-    }
 
     fn file_record(extent: u32, data_len: u32, ear_len: u8) -> FileSystemRecord {
         let mut bytes = record_bytes(b"A;1", 0, extent, data_len, &[]);

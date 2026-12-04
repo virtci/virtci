@@ -39,20 +39,41 @@ impl Iso9660NameEncoding {
     }
 
     /// If `encoding` is [`Iso9660NameEncoding::Joliet`], does ucs2 big endian.
+    ///
+    /// This only validates what the encoding itself can represent. Field specific rules, such as
+    /// d-characters for the primary volume descriptor's volume identifier, are up to the caller.
     pub fn encode_from_utf8(encoding: Self, s: &str) -> Result<Vec<u8>, NameEncodeError> {
         match encoding {
             Iso9660NameEncoding::Iso9660 => {
                 if !s.is_ascii() {
                     return Err(NameEncodeError::NotAscii);
                 }
-                Ok(s.as_bytes().try_into().expect("Should become vec"))
+                Ok(s.as_bytes().to_vec())
             }
-            Iso9660NameEncoding::Joliet => {
-                // Joliet uses ucs2 big endian
-                Ok(s.bytes().flat_map(|b| [0, b]).collect())
-            }
+            Iso9660NameEncoding::Joliet => encode_joliet(s),
         }
     }
+}
+
+/// Joliet is UCS-2 big endian. UCS-2 is UTF-16 without surrogate pairs, so only characters in the
+/// Basic Multilingual Plane (U+0000 to U+FFFF) can be represented.
+fn encode_joliet(s: &str) -> Result<Vec<u8>, NameEncodeError> {
+    let mut out = Vec::with_capacity(s.len() * 2);
+    for c in s.chars() {
+        if is_joliet_forbidden(c) {
+            return Err(NameEncodeError::JolietForbiddenCharacter);
+        }
+        let unit = u16::try_from(u32::from(c)).map_err(|_| NameEncodeError::NotUcs2)?;
+        out.extend_from_slice(&unit.to_be_bytes());
+    }
+    Ok(out)
+}
+
+/// Joliet specification section 3.3: control characters (U+0000 to U+001F) and `* / : ; ? \` are
+/// not allowed in identifiers. The `;1` version suffix on file names is added by the writer, not
+/// passed in here.
+fn is_joliet_forbidden(c: char) -> bool {
+    ('\u{00}'..='\u{1F}').contains(&c) || matches!(c, '*' | '/' | ':' | ';' | '?' | '\\')
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,13 +118,29 @@ impl std::error::Error for NameDecodeError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NameEncodeError {
+    /// ISO 9660 names must be ASCII.
     NotAscii,
+    /// Joliet is UCS-2, so characters outside the Basic Multilingual Plane (such as most emoji)
+    /// cannot be represented.
+    NotUcs2,
+    /// Control characters or one of `* / : ; ? \`.
+    JolietForbiddenCharacter,
+    NotDCharacters,
+    NotACharacters,
 }
 
 impl NameEncodeError {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::NotAscii => "Not valid ASCII name",
+            Self::NotUcs2 => {
+                "Joliet name contains a character outside the Basic Multilingual Plane"
+            }
+            Self::JolietForbiddenCharacter => {
+                "Joliet name contains a control character or one of * / : ; ? \\"
+            }
+            Self::NotDCharacters => "Not d character string",
+            Self::NotACharacters => "Not a character string",
         }
     }
 
@@ -127,7 +164,7 @@ impl std::error::Error for NameEncodeError {}
 /// - "README.;1" -> "README"
 /// - "grub.cfg" -> "grub.cfg"
 /// - "a.;x" -> "a.;x"
-fn strip_version(name: &str) -> &str {
+pub fn strip_version(name: &str) -> &str {
     match name.rsplit_once(';') {
         Some((base, version))
             if !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit()) =>
@@ -175,6 +212,10 @@ pub fn is_a_characters(s: &str) -> bool {
         })
 }
 
+pub fn is_valid_iso9660_file_path(path: &str) -> Option<Vec<String>> {
+    todo!()
+}
+
 /// Writes `num` into `buf[0..4]` as little endian representation followed by big endian representation.
 pub fn write_u16_le_be(buf: &mut [u8], num: u16) {
     buf[0..2].copy_from_slice(&num.to_le_bytes());
@@ -185,4 +226,145 @@ pub fn write_u16_le_be(buf: &mut [u8], num: u16) {
 pub fn write_u32_le_be(buf: &mut [u8], num: u32) {
     buf[0..4].copy_from_slice(&num.to_le_bytes());
     buf[4..8].copy_from_slice(&num.to_be_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn joliet(s: &str) -> Result<Vec<u8>, NameEncodeError> {
+        Iso9660NameEncoding::encode_from_utf8(Iso9660NameEncoding::Joliet, s)
+    }
+
+    #[test]
+    fn joliet_encodes_ascii_as_ucs2_be() {
+        assert_eq!(joliet("cidata").unwrap(), b"\0c\0i\0d\0a\0t\0a");
+    }
+
+    #[test]
+    fn joliet_encodes_bmp_by_code_point_not_utf8_bytes() {
+        // U+00E9 is 2 bytes of UTF-8 (C3 A9) but a single UCS-2 unit.
+        assert_eq!(joliet("é").unwrap(), [0x00, 0xE9]);
+        assert_eq!(joliet("日").unwrap(), [0x65, 0xE5]);
+    }
+
+    #[test]
+    fn joliet_rejects_outside_bmp() {
+        assert_eq!(joliet("a😀").unwrap_err(), NameEncodeError::NotUcs2);
+    }
+
+    #[test]
+    fn joliet_rejects_forbidden_characters() {
+        for name in ["a*b", "a/b", "a:b", "a;1", "a?b", "a\\b", "a\nb", "\0"] {
+            assert_eq!(
+                joliet(name).unwrap_err(),
+                NameEncodeError::JolietForbiddenCharacter,
+                "{name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn joliet_round_trips_through_decode() {
+        for name in ["user-data", "meta-data", "Ünïcödé name.txt"] {
+            let encoded = joliet(name).unwrap();
+            assert_eq!(Iso9660NameEncoding::Joliet.decode(&encoded).unwrap(), name);
+        }
+    }
+
+    #[test]
+    fn iso9660_rejects_non_ascii() {
+        assert_eq!(
+            Iso9660NameEncoding::encode_from_utf8(Iso9660NameEncoding::Iso9660, "é").unwrap_err(),
+            NameEncodeError::NotAscii
+        );
+    }
+
+    #[test]
+    fn strip_version_examples() {
+        assert_eq!(strip_version("GRUB.CFG;1"), "GRUB.CFG");
+        assert_eq!(strip_version("README.;1"), "README");
+        assert_eq!(strip_version("grub.cfg"), "grub.cfg");
+        assert_eq!(strip_version("a.;x"), "a.;x");
+    }
+
+    #[test]
+    fn strip_version_keeps_trailing_dot_without_version() {
+        assert_eq!(strip_version("a."), "a.");
+        assert_eq!(strip_version("a;"), "a;");
+        assert_eq!(strip_version("A;32767"), "A");
+    }
+
+    #[test]
+    fn decode_iso9660_strips_version() {
+        let enc = Iso9660NameEncoding::Iso9660;
+        assert_eq!(enc.decode(b"GRUB.CFG;1").unwrap(), "GRUB.CFG");
+        assert_eq!(enc.decode(b"README.;1").unwrap(), "README");
+        assert_eq!(enc.decode(b"BOOT").unwrap(), "BOOT");
+    }
+
+    #[test]
+    fn decode_iso9660_rejects_non_ascii() {
+        assert_eq!(
+            Iso9660NameEncoding::Iso9660.decode(&[0xC3, 0xA9]),
+            Err(NameDecodeError::NotAscii)
+        );
+    }
+
+    #[test]
+    fn decode_joliet_ucs2_be() {
+        let enc = Iso9660NameEncoding::Joliet;
+        assert_eq!(
+            enc.decode(&joliet("grub.cfg;1").unwrap()).unwrap(),
+            "grub.cfg"
+        );
+        assert_eq!(
+            enc.decode(&joliet("user-data").unwrap()).unwrap(),
+            "user-data"
+        );
+        assert_eq!(
+            enc.decode(&joliet("café_日本").unwrap()).unwrap(),
+            "café_日本"
+        );
+    }
+
+    #[test]
+    fn decode_joliet_rejects_odd_length() {
+        assert_eq!(
+            Iso9660NameEncoding::Joliet.decode(&[0, b'a', 0]),
+            Err(NameDecodeError::OddJolietLength)
+        );
+    }
+
+    #[test]
+    fn decode_joliet_rejects_unpaired_surrogate() {
+        assert_eq!(
+            Iso9660NameEncoding::Joliet.decode(&[0xD8, 0x00, 0, b'a']),
+            Err(NameDecodeError::InvalidUtf16)
+        );
+    }
+
+    #[test]
+    fn decode_rejects_empty_name_after_stripping() {
+        assert_eq!(
+            Iso9660NameEncoding::Iso9660.decode(b".;1"),
+            Err(NameDecodeError::Empty)
+        );
+        assert_eq!(
+            Iso9660NameEncoding::Joliet.decode(&joliet(";1").unwrap()),
+            Err(NameDecodeError::Empty)
+        );
+    }
+
+    #[test]
+    fn decode_rejects_slash_and_nul() {
+        assert_eq!(
+            Iso9660NameEncoding::Joliet.decode(&joliet("a/b").unwrap()),
+            Err(NameDecodeError::ForbiddenCharacter)
+        );
+        assert_eq!(
+            Iso9660NameEncoding::Iso9660.decode(b"A\0B"),
+            Err(NameDecodeError::ForbiddenCharacter)
+        );
+    }
 }

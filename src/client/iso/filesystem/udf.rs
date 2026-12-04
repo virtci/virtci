@@ -6,8 +6,8 @@ use std::io::{Read, Seek, SeekFrom};
 use anyhow::Context;
 
 use crate::client::iso::{
-    BYTES_PER_SECTOR,
     filesystem::{AbsoluteSector, Extent},
+    sector::BYTES_PER_SECTOR,
 };
 
 /// https://wiki.osdev.org/UDF

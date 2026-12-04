@@ -1,8 +1,8 @@
 use std::io::{Read, Seek, SeekFrom};
 
 use crate::client::iso::{
-    BYTES_PER_SECTOR, Iso9660SectorType, IsoSector, IsoStandardIdentifier,
     encoding::{write_u16_le_be, write_u32_le_be},
+    sector::{BYTES_PER_SECTOR, Iso9660SectorType, IsoSector, IsoStandardIdentifier},
 };
 
 pub mod entry;
@@ -125,7 +125,7 @@ impl VolumeDescriptorSet {
 
         for lba in (PRIMARY_VOLUME_DESCRIPTOR_START_LOOKING_SECTOR_OFFSET.0..).map(AbsoluteSector) {
             // TODO upper bounds on this loop, or continue on errors after a certain point?
-            let mut sector = IsoSector::default();
+            let mut sector = IsoSector::zeroed();
             stream.seek(SeekFrom::Start(lba.byte_offset()))?;
             if let Err(e) = stream.read_exact(&mut sector.bytes) {
                 // Too short to even hold the first descriptor, so this definitely isn't an ISO.
@@ -136,7 +136,7 @@ impl VolumeDescriptorSet {
             }
             match sector.standard_identifier() {
                 Ok(Some(id)) => {
-                    match sector.iso_9660_sector_type() {
+                    match sector.volume_descriptor_sector_type() {
                         Ok(t) => {
                             if t == Iso9660SectorType::PrimaryVolumeDescriptor
                                 && id == IsoStandardIdentifier::CD001
