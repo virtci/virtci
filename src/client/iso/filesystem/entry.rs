@@ -1,13 +1,12 @@
 use std::io::{Read, Seek};
 
 use crate::client::iso::{
-    BYTES_PER_SECTOR,
+    encoding::Iso9660NameEncoding,
     filesystem::{
         AbsoluteSector, DIRECTORY_RECORD_MIN_LEN, FileSystemRecord, FileSystemRecordIdentifier,
-        IsoError,
-        image::{DataExtent, Iso9660NameEncoding},
-        read_sector,
+        IsoError, image::DataExtent, read_sector,
     },
+    sector::BYTES_PER_SECTOR,
 };
 
 #[derive(Clone, Debug)]
