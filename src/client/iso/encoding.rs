@@ -236,6 +236,10 @@ mod tests {
         Iso9660NameEncoding::encode_from_utf8(Iso9660NameEncoding::Joliet, s)
     }
 
+    fn raw_ucs2(s: &str) -> Vec<u8> {
+        s.encode_utf16().flat_map(u16::to_be_bytes).collect()
+    }
+
     #[test]
     fn joliet_encodes_ascii_as_ucs2_be() {
         assert_eq!(joliet("cidata").unwrap(), b"\0c\0i\0d\0a\0t\0a");
@@ -314,10 +318,7 @@ mod tests {
     #[test]
     fn decode_joliet_ucs2_be() {
         let enc = Iso9660NameEncoding::Joliet;
-        assert_eq!(
-            enc.decode(&joliet("grub.cfg;1").unwrap()).unwrap(),
-            "grub.cfg"
-        );
+        assert_eq!(enc.decode(&raw_ucs2("grub.cfg;1")).unwrap(), "grub.cfg");
         assert_eq!(
             enc.decode(&joliet("user-data").unwrap()).unwrap(),
             "user-data"
@@ -351,7 +352,7 @@ mod tests {
             Err(NameDecodeError::Empty)
         );
         assert_eq!(
-            Iso9660NameEncoding::Joliet.decode(&joliet(";1").unwrap()),
+            Iso9660NameEncoding::Joliet.decode(&raw_ucs2(";1")),
             Err(NameDecodeError::Empty)
         );
     }
@@ -359,7 +360,7 @@ mod tests {
     #[test]
     fn decode_rejects_slash_and_nul() {
         assert_eq!(
-            Iso9660NameEncoding::Joliet.decode(&joliet("a/b").unwrap()),
+            Iso9660NameEncoding::Joliet.decode(&raw_ucs2("a/b")),
             Err(NameDecodeError::ForbiddenCharacter)
         );
         assert_eq!(
