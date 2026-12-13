@@ -1,9 +1,14 @@
 // Copyright (C) 2026 gabkhanfig
 // SPDX-License-Identifier: GPL-2.0-only
 
-//! ISO 9660 level 1 identifiers. Joliet doesn't need all this.
-
 use std::collections::HashSet;
+
+use crate::client::iso::encoding::Iso9660NameEncoding;
+
+use super::IsoBuilderErr;
+
+/// Joliet identifiers are at most 64 UCS-2 units (128 bytes).
+pub const MAX_JOLIET_NAME_UNITS: usize = 64;
 
 const MAX_NAME_LEN: usize = 8;
 const MAX_EXT_LEN: usize = 3;
@@ -110,6 +115,28 @@ impl IsoFileId {
     /// `NAME.EXT;1`. The `.` is always present, even without an extension!
     pub fn to_full_name_bytes(&self) -> Vec<u8> {
         format!("{}.{};1", self.name, self.ext).into_bytes()
+    }
+}
+
+/// A Joliet file or directory identifier: UCS-2 BE, 1 to [`MAX_JOLIET_NAME_UNITS`] units, no
+/// forbidden characters, no `;1` suffix (genisoimage writes none either).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct JolietId(Vec<u8>);
+
+impl JolietId {
+    /// `name` is the real name. Emptiness and `.` / `..` are path rules, checked by the caller.
+    pub fn encode(name: &str) -> Result<Self, IsoBuilderErr> {
+        let bytes = Iso9660NameEncoding::encode_from_utf8(Iso9660NameEncoding::Joliet, name)
+            .map_err(IsoBuilderErr::InvalidName)?;
+        if bytes.len() > MAX_JOLIET_NAME_UNITS * 2 {
+            return Err(IsoBuilderErr::JolietNameTooLong);
+        }
+        Ok(Self(bytes))
+    }
+
+    /// The bytes written in the directory record and path table. Also the Joliet sort key.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
     }
 }
 
@@ -317,6 +344,31 @@ mod tests {
             want.sort_by_key(|(name, _)| *name);
             assert_eq!(got, want);
         }
+    }
+
+    #[test]
+    fn joliet_id_encoding() {
+        assert_eq!(
+            JolietId::encode("user-data").unwrap().as_bytes(),
+            b"\0u\0s\0e\0r\0-\0d\0a\0t\0a"
+        );
+        assert_eq!(
+            JolietId::encode(&"é".repeat(MAX_JOLIET_NAME_UNITS))
+                .unwrap()
+                .as_bytes()
+                .len(),
+            128
+        );
+        assert_eq!(
+            JolietId::encode(&"é".repeat(MAX_JOLIET_NAME_UNITS + 1)),
+            Err(IsoBuilderErr::JolietNameTooLong)
+        );
+        assert_eq!(
+            JolietId::encode("a;1"),
+            Err(IsoBuilderErr::InvalidName(
+                crate::client::iso::encoding::NameEncodeError::JolietForbiddenCharacter
+            ))
+        );
     }
 
     #[test]
