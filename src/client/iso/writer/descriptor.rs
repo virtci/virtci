@@ -17,7 +17,7 @@ use crate::client::iso::{
         image::{VOLUME_ID_BYTE_SIZE, VOLUME_ID_OFFSET_END, VOLUME_ID_OFFSET_START},
     },
     sector::{BYTES_PER_SECTOR, Iso9660SectorType, IsoSector, IsoStandardIdentifier},
-    writer::IsoBuilderErr,
+    writer::{IsoBuilderErr, timestamp::DecDateTime},
 };
 
 /// Written into the application identifier field of every volume descriptor.
@@ -267,126 +267,13 @@ fn write_text_field(
     Ok(())
 }
 
-/// dec-datetime, the 17-byte volume descriptor date.
-///
-/// Always valid once constructed. Day is checked against 1..=31 only, not against the month, which
-/// is a bit weird but is how it works.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DecDateTime {
-    year: u16,
-    month: u8,
-    day: u8,
-    hour: u8,
-    minute: u8,
-    second: u8,
-    hundredths: u8,
-    timezone_offset: i8,
-}
-
-impl DecDateTime {
-    /// "Not specified": sixteen ASCII `'0'` digits and a zero timezone byte.
-    pub const UNSPECIFIED: [u8; 17] = *b"0000000000000000\0";
-
-    /// - `year`: 1..=9999
-    /// - `month`: 1..=12
-    /// - `day`: 1..=31
-    /// - `hour`: 0..=23
-    /// - `minute`, `second`: 0..=59
-    /// - `hundredths`: 0..=99
-    /// - `timezone_offset`: -48..=52, offset from GMT in 15 minute intervals. Signed: the osdev
-    ///   wiki claims 0 to 100, but real images (genisoimage) contain negative values.
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        year: u16,
-        month: u8,
-        day: u8,
-        hour: u8,
-        minute: u8,
-        second: u8,
-        hundredths: u8,
-        timezone_offset: i8,
-    ) -> Result<Self, DecDateTimeErr> {
-        let checks = [
-            ((1..=9999).contains(&year), DecDateTimeErr::Year),
-            ((1..=12).contains(&month), DecDateTimeErr::Month),
-            ((1..=31).contains(&day), DecDateTimeErr::Day),
-            (hour <= 23, DecDateTimeErr::Hour),
-            (minute <= 59, DecDateTimeErr::Minute),
-            (second <= 59, DecDateTimeErr::Second),
-            (hundredths <= 99, DecDateTimeErr::Hundredths),
-            (
-                (-48..=52).contains(&timezone_offset),
-                DecDateTimeErr::TimezoneOffset,
-            ),
-        ];
-        if let Some((_, err)) = checks.into_iter().find(|(ok, _)| !ok) {
-            return Err(err);
-        }
-        Ok(Self {
-            year,
-            month,
-            day,
-            hour,
-            minute,
-            second,
-            hundredths,
-            timezone_offset,
-        })
-    }
-
-    pub fn to_bytes(self) -> [u8; 17] {
-        let digits = format!(
-            "{:04}{:02}{:02}{:02}{:02}{:02}{:02}",
-            self.year, self.month, self.day, self.hour, self.minute, self.second, self.hundredths
-        );
-        let mut out = [0u8; 17];
-        // Ranges checked in `new` guarantee exactly 16 digits.
-        out[..16].copy_from_slice(digits.as_bytes());
-        out[16] = self.timezone_offset.to_ne_bytes()[0];
-        out
-    }
-}
-
-/// The [`DecDateTime`] field that was out of range.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DecDateTimeErr {
-    Year,
-    Month,
-    Day,
-    Hour,
-    Minute,
-    Second,
-    Hundredths,
-    TimezoneOffset,
-}
-
-impl DecDateTimeErr {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Year => "dec-datetime year must be 1..=9999",
-            Self::Month => "dec-datetime month must be 1..=12",
-            Self::Day => "dec-datetime day must be 1..=31",
-            Self::Hour => "dec-datetime hour must be 0..=23",
-            Self::Minute => "dec-datetime minute must be 0..=59",
-            Self::Second => "dec-datetime second must be 0..=59",
-            Self::Hundredths => "dec-datetime hundredths must be 0..=99",
-            Self::TimezoneOffset => "dec-datetime timezone offset must be -48..=52",
-        }
-    }
-}
-
-impl std::fmt::Display for DecDateTimeErr {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl std::error::Error for DecDateTimeErr {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client::iso::filesystem::{FileSystemDateTime, FileSystemRecordIdentifier};
+    use crate::client::iso::{
+        filesystem::{FileSystemDateTime, FileSystemRecordIdentifier},
+        writer::timestamp::TimezoneOffset,
+    };
 
     fn root_record(system_use: Vec<u8>) -> FileSystemRecord {
         let mut record = FileSystemRecord::new_directory(
@@ -409,7 +296,17 @@ mod tests {
             l_path_table: AbsoluteSector(19),
             m_path_table: AbsoluteSector(20),
             root,
-            created: DecDateTime::new(2026, 7, 22, 12, 53, 41, 0, -16).unwrap(),
+            created: DecDateTime::new(
+                2026,
+                7,
+                22,
+                12,
+                53,
+                41,
+                0,
+                TimezoneOffset::try_from(-16).expect("This can't fail"),
+            )
+            .unwrap(),
         }
     }
 
@@ -530,45 +427,5 @@ mod tests {
         let s = set_terminator().bytes;
         assert_eq!(&s[0..7], b"\xFFCD001\x01");
         assert!(s[7..].iter().all(|&x| x == 0));
-    }
-
-    #[test]
-    fn dec_datetime_bounds() {
-        assert_eq!(
-            DecDateTime::new(1, 1, 1, 0, 0, 0, 0, -48)
-                .unwrap()
-                .to_bytes(),
-            *b"0001010100000000\xD0"
-        );
-        assert_eq!(
-            DecDateTime::new(9999, 12, 31, 23, 59, 59, 99, 52)
-                .unwrap()
-                .to_bytes(),
-            *b"9999123123595999\x34"
-        );
-        for (args, err) in [
-            ((0, 1, 1, 0, 0, 0, 0, 0), DecDateTimeErr::Year),
-            ((10000, 1, 1, 0, 0, 0, 0, 0), DecDateTimeErr::Year),
-            ((2026, 0, 1, 0, 0, 0, 0, 0), DecDateTimeErr::Month),
-            ((2026, 13, 1, 0, 0, 0, 0, 0), DecDateTimeErr::Month),
-            ((2026, 1, 0, 0, 0, 0, 0, 0), DecDateTimeErr::Day),
-            ((2026, 1, 32, 0, 0, 0, 0, 0), DecDateTimeErr::Day),
-            ((2026, 1, 1, 24, 0, 0, 0, 0), DecDateTimeErr::Hour),
-            ((2026, 1, 1, 0, 60, 0, 0, 0), DecDateTimeErr::Minute),
-            ((2026, 1, 1, 0, 0, 60, 0, 0), DecDateTimeErr::Second),
-            ((2026, 1, 1, 0, 0, 0, 100, 0), DecDateTimeErr::Hundredths),
-            (
-                (2026, 1, 1, 0, 0, 0, 0, -49),
-                DecDateTimeErr::TimezoneOffset,
-            ),
-            ((2026, 1, 1, 0, 0, 0, 0, 53), DecDateTimeErr::TimezoneOffset),
-        ] {
-            let (y, mo, d, h, mi, s, hs, tz) = args;
-            assert_eq!(
-                DecDateTime::new(y, mo, d, h, mi, s, hs, tz),
-                Err(err),
-                "{args:?}"
-            );
-        }
     }
 }
