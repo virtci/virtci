@@ -8,14 +8,18 @@ use crate::client::iso::{
 
 pub mod descriptor;
 pub mod names;
+pub mod timestamp;
 pub mod tree;
 
+use timestamp::RecordingDate;
 pub use tree::NodeId;
 use tree::{FileData, Tree};
 
 /// Build an ISO as Iso9660 + Joliet.
 pub struct IsoBuilder {
     tree: Tree,
+    /// Every date in the image. [`RecordingDate::DEFAULT`] unless set.
+    date: RecordingDate,
     /// d-characters, validated in [`IsoBuilder::new`], and doesn't change later.
     primary_volume_id: String,
     /// UCS-2 encodable, validated in [`IsoBuilder::new`], and doesn't change later.
@@ -31,9 +35,20 @@ impl IsoBuilder {
 
         Ok(Self {
             tree: Tree::new(),
+            date: RecordingDate::DEFAULT,
             primary_volume_id: pvd_volume_id.to_owned(),
             joliet_volume_id: svd_volume_id.to_owned(),
         })
+    }
+
+    /// The date written into every directory record and volume descriptor.
+    pub fn date(&self) -> RecordingDate {
+        self.date
+    }
+
+    /// Replaces [`RecordingDate::DEFAULT`]. Same date + same contents = same bytes.
+    pub fn set_date(&mut self, date: RecordingDate) {
+        self.date = date;
     }
 
     /// Adds a file at `path`, creating any missing parent directories.
