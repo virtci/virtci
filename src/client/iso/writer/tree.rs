@@ -45,6 +45,27 @@ impl Tree {
         &self.nodes[id.0]
     }
 
+    /// The children of directory `dir`, in insertion order.
+    ///
+    /// # Panics
+    /// If `dir` is a file.
+    pub(super) fn children(&self, dir: NodeId) -> &[NodeId] {
+        match &self.node(dir).kind {
+            NodeType::Directory { children } => children,
+            NodeType::File(_) => panic!("{dir:?} is a file and has no children"),
+        }
+    }
+
+    /// The name of `id`.
+    ///
+    /// # Panics
+    /// If `id` is the root, which has no name.
+    pub(super) fn name(&self, id: NodeId) -> &NodeName {
+        self.node(id)
+            .name()
+            .expect("the root has no name; only call this on children")
+    }
+
     /// The parent of `id`. The root's parent is the root itself, which is super weird but is how it
     /// works.
     pub(super) fn parent_or_self(&self, id: NodeId) -> NodeId {
@@ -199,7 +220,7 @@ pub(super) enum NodeType {
 }
 
 impl NodeType {
-    fn is_directory(&self) -> bool {
+    pub fn is_directory(&self) -> bool {
         matches!(self, Self::Directory { .. })
     }
 }
