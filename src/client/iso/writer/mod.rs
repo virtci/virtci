@@ -8,6 +8,7 @@ use crate::client::iso::{
 
 pub mod descriptor;
 pub mod names;
+pub mod packer;
 pub mod path_table;
 pub mod sort;
 pub mod timestamp;
