@@ -171,8 +171,11 @@ impl VolumeInfo {
     }
 }
 
-/// Already adjusted for extended attribute record.
-#[derive(Clone, Copy, Debug)]
+/// Where a file's or directory's data is: its first sector and exact length in bytes.
+///
+/// When reading, `start` is already past any extended attribute record. The writer never writes
+/// one, so there it's the record's `location_of_extent` as is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DataExtent {
     /// Where the data actually starts, past any extended attribute records.
     pub start: AbsoluteSector,
@@ -181,6 +184,17 @@ pub struct DataExtent {
 }
 
 impl DataExtent {
+    /// An empty file's extent. It takes no sectors, and by convention points to sector 0.
+    pub const EMPTY: Self = Self {
+        start: AbsoluteSector(0),
+        len: 0,
+    };
+
+    /// How many whole sectors the data spans. The last one may be partly used.
+    pub fn sectors(&self) -> u32 {
+        self.len.div_ceil(BYTES_PER_SECTOR as u32)
+    }
+
     pub fn from_record(r: &FileSystemRecord, total_image_sectors: u32) -> Result<Self, IsoError> {
         let start = u64::from(r.location_of_extent.0) + u64::from(r.extended_attr_record_len);
         let end = start + u64::from(r.data_length).div_ceil(BYTES_PER_SECTOR as u64);

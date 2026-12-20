@@ -181,6 +181,14 @@ impl SortedName {
         }
     }
 
+    /// Length of [`SortedName::to_bytes`] without building it, for measuring records.
+    pub(super) fn byte_len(&self) -> usize {
+        match self {
+            Self::Iso(iso_id) => iso_id.byte_len(),
+            Self::Joliet(joliet_id) => joliet_id.as_bytes().len(),
+        }
+    }
+
     /// A directory's identifier, borrowed, for its path table record.
     ///
     /// Panics on an ISO 9660 file name (`NAME.EXT;1`). Only an entry whose
@@ -220,6 +228,18 @@ mod tests {
                     .chunks_exact(2)
                     .map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
                 char::decode_utf16(units).map(Result::unwrap).collect()
+            }
+        }
+    }
+
+    #[test]
+    fn byte_len_matches_to_bytes() {
+        // Files with and without extensions, a mangled name, and a directory.
+        let mut tree = tree_with_files(&["user-data", "a.txt", "README", "long name.tar.gz"]);
+        tree.add_dir("subdir").unwrap();
+        for encoding in [ISO, JOLIET] {
+            for entry in SortedTree::new(&tree, encoding).root().entries() {
+                assert_eq!(entry.name().byte_len(), entry.name().to_bytes().len());
             }
         }
     }
