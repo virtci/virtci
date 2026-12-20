@@ -160,6 +160,8 @@ impl<'s> PathTable<'s> {
     }
 
     /// The encoded table, `byte_len` bytes, without padding to a whole sector.
+    /// VERY IMPORTANT TO NOTE. Path table entries are allowed to cross sectors, and readers are
+    /// expected to read it as a continous stream of bytes.
     ///
     /// `extents[i]` is the first sector of `directories()[i]`. Panics if the lengths differ, which
     /// would be a bug in layout.
