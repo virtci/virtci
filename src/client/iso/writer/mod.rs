@@ -8,6 +8,7 @@ use crate::client::iso::{
 
 pub mod descriptor;
 pub mod names;
+pub mod path_table;
 pub mod sort;
 pub mod timestamp;
 pub mod tree;
@@ -97,6 +98,8 @@ pub enum IsoBuilderErr {
     Record(FileSystemRecordWriteError),
     /// The root record in a volume descriptor must be exactly 34 bytes.
     RootRecordNotMinimal,
+    /// More directories than a path table's 2-byte parent number can count.
+    TooManyDirectories,
 }
 
 impl std::fmt::Display for IsoBuilderErr {
@@ -125,6 +128,11 @@ impl std::fmt::Display for IsoBuilderErr {
             Self::IdentifierTooLong { field } => write!(f, "The {field} is too long"),
             Self::Record(e) => write!(f, "{e}"),
             Self::RootRecordNotMinimal => f.write_str("Root directory record must be 34 bytes"),
+            Self::TooManyDirectories => write!(
+                f,
+                "ISO 9660 allows at most {} directories, root included",
+                u16::MAX
+            ),
         }
     }
 }
