@@ -180,6 +180,18 @@ impl SortedName {
             Self::Joliet(joliet_id) => joliet_id.as_bytes().to_vec(),
         }
     }
+
+    /// A directory's identifier, borrowed, for its path table record.
+    ///
+    /// Panics on an ISO 9660 file name (`NAME.EXT;1`). Only an entry whose
+    /// [`SortedEntry::directory`] is `Some` should be asked.
+    pub(super) fn directory_identifier(&self) -> &[u8] {
+        match self {
+            Self::Iso(IsoId::Dir(name)) => name.as_bytes(),
+            Self::Iso(IsoId::File(_)) => panic!("a file's name is not a directory identifier"),
+            Self::Joliet(joliet_id) => joliet_id.as_bytes(),
+        }
+    }
 }
 
 #[cfg(test)]
