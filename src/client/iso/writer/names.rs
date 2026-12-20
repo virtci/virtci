@@ -78,6 +78,14 @@ impl IsoId {
         }
     }
 
+    /// Length of [`IsoId::to_bytes`] without building it.
+    pub fn byte_len(&self) -> usize {
+        match self {
+            Self::File(file) => file.full_name_len(),
+            Self::Dir(name) => name.len(),
+        }
+    }
+
     pub fn key(&self) -> ([u8; MAX_NAME_LEN], [u8; MAX_EXT_LEN]) {
         match self {
             Self::File(file) => (padded(&file.name), padded(&file.ext)),
@@ -115,6 +123,12 @@ impl IsoFileId {
     /// `NAME.EXT;1`. The `.` is always present, even without an extension!
     pub fn to_full_name_bytes(&self) -> Vec<u8> {
         format!("{}.{};1", self.name, self.ext).into_bytes()
+    }
+
+    /// Length of [`IsoFileId::to_full_name_bytes`] without building it: the name, the extension,
+    /// and `.` + `;1`.
+    pub fn full_name_len(&self) -> usize {
+        self.name.len() + self.ext.len() + 3
     }
 }
 

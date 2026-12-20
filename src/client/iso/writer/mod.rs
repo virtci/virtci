@@ -7,6 +7,7 @@ use crate::client::iso::{
 };
 
 pub mod descriptor;
+pub mod layout;
 pub mod names;
 pub mod packer;
 pub mod path_table;
@@ -101,6 +102,8 @@ pub enum IsoBuilderErr {
     RootRecordNotMinimal,
     /// More directories than a path table's 2-byte parent number can count.
     TooManyDirectories,
+    /// More sectors than a 4-byte sector number can address.
+    ImageTooLarge,
 }
 
 impl std::fmt::Display for IsoBuilderErr {
@@ -133,6 +136,11 @@ impl std::fmt::Display for IsoBuilderErr {
                 f,
                 "ISO 9660 allows at most {} directories, root included",
                 u16::MAX
+            ),
+            Self::ImageTooLarge => write!(
+                f,
+                "ISO 9660 can address at most {} sectors of 2048 bytes",
+                u32::MAX
             ),
         }
     }
