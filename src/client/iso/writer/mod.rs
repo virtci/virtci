@@ -7,6 +7,7 @@ use crate::client::iso::{
 };
 
 pub mod descriptor;
+pub mod emit;
 pub mod layout;
 pub mod names;
 pub mod packer;
@@ -147,6 +148,45 @@ impl std::fmt::Display for IsoBuilderErr {
 }
 
 impl std::error::Error for IsoBuilderErr {}
+
+/// Writing an image failed.
+#[derive(Debug)]
+pub enum IsoWriteError {
+    /// The contents can't be laid out or encoded as an ISO. Found before anything is written.
+    Build(IsoBuilderErr),
+    /// The sink failed. Part of the image may already be written.
+    Io(std::io::Error),
+}
+
+impl From<IsoBuilderErr> for IsoWriteError {
+    fn from(e: IsoBuilderErr) -> Self {
+        Self::Build(e)
+    }
+}
+
+impl From<std::io::Error> for IsoWriteError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+impl std::fmt::Display for IsoWriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Build(e) => write!(f, "Cannot build the ISO: {e}"),
+            Self::Io(e) => write!(f, "Cannot write the ISO: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for IsoWriteError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Build(e) => Some(e),
+            Self::Io(e) => Some(e),
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
