@@ -1,4 +1,4 @@
-use crate::client::iso::filesystem::{AbsoluteSector, IsoError, image::VOLUME_ID_BYTE_SIZE};
+use crate::client::iso::filesystem::{AbsoluteSector, IsoError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Iso9660NameEncoding {

@@ -1,15 +1,12 @@
 // Copyright (C) 2026 gabkhanfig
 // SPDX-License-Identifier: GPL-2.0-only
 
-use std::{path::Path, str::FromStr};
+use std::path::Path;
 
 use anyhow::Context;
 
 use crate::{
-    client::iso::{
-        extract::efi_boot_arch,
-        filesystem::{image::IsoImage, udf::UdfSectorType},
-    },
+    client::iso::{extract::efi_boot_arch, filesystem::image::IsoImage},
     util::cpu_arch::Arch,
 };
 

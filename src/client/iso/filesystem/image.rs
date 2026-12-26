@@ -5,11 +5,7 @@ use std::io::Write;
 
 use crate::client::iso::encoding::Iso9660NameEncoding;
 use crate::client::iso::filesystem::AbsoluteSector;
-use crate::client::iso::filesystem::DIRECTORY_RECORD_MIN_LEN;
-use crate::client::iso::filesystem::Extent;
-use crate::client::iso::filesystem::FileBitFlags;
 use crate::client::iso::filesystem::FileSystemRecord;
-use crate::client::iso::filesystem::FileSystemRecordIdentifier;
 use crate::client::iso::filesystem::IsoError;
 use crate::client::iso::filesystem::PRIMARY_VOLUME_DESCRIPTOR_ROOT_RECORD_OFFSET;
 use crate::client::iso::filesystem::VolumeDescriptorSet;
@@ -150,7 +146,7 @@ impl VolumeInfo {
     pub fn from_pvd(
         pvd_sector: &[u8],
         pvd: AbsoluteSector,
-        total_image_sectors: u32,
+        _total_image_sectors: u32,
     ) -> Result<Self, IsoError> {
         check_logical_block_size(pvd_sector)?;
 
