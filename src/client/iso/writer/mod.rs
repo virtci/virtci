@@ -16,6 +16,7 @@ pub mod sort;
 pub mod timestamp;
 pub mod tree;
 
+use emit::VolumeIds;
 use timestamp::RecordingDate;
 pub use tree::NodeId;
 use tree::{FileData, Tree};
@@ -71,7 +72,18 @@ impl IsoBuilder {
         self.tree.add_dir(path)
     }
 
-    // pub fn build<T: std::io::Write>(&self) -> Result<(), IsoBuilderErr> {}
+    /// Writes the image to `out`, flushes it, and hands it back. Same date + same contents = same
+    /// bytes, regardless of the order things were added in.
+    ///
+    /// If this fails with [`IsoWriteError::Io`], `out` may hold part of an image, which is the
+    /// caller's to clean up.
+    pub fn build<W: std::io::Write>(&self, out: W) -> Result<W, IsoWriteError> {
+        let ids = VolumeIds {
+            primary: &self.primary_volume_id,
+            joliet: &self.joliet_volume_id,
+        };
+        emit::write_image(out, &self.tree, ids, self.date)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,5 +223,96 @@ mod tests {
         let b = IsoBuilder::new("CIDATA", "cidata").unwrap();
         assert_eq!(b.primary_volume_id, "CIDATA");
         assert_eq!(b.joliet_volume_id, "cidata");
+    }
+
+    use std::io::Cursor;
+
+    use crate::client::iso::{
+        filesystem::{entry::EntryKind, image::IsoImage},
+        sector::BYTES_PER_SECTOR,
+    };
+
+    /// Nested, empty, exactly one sector, and multi-sector files.
+    fn files() -> Vec<(&'static str, Vec<u8>)> {
+        vec![
+            ("user-data", b"#cloud-config\n".to_vec()),
+            ("empty", Vec::new()),
+            ("one-sector", vec![b'1'; BYTES_PER_SECTOR]),
+            (
+                "drivers/net/Long Driver Name.inf",
+                (0..=255).cycle().take(5000).collect(),
+            ),
+            ("drivers/readme.txt", b"hello".to_vec()),
+        ]
+    }
+
+    fn builder(files: impl IntoIterator<Item = (&'static str, Vec<u8>)>) -> IsoBuilder {
+        let mut builder = IsoBuilder::new("CIDATA", "cidata").unwrap();
+        for (path, data) in files {
+            builder.add_file(path, data).unwrap();
+        }
+        builder
+    }
+
+    #[test]
+    fn our_reader_reads_back_what_was_built() {
+        let mut builder = builder(files());
+        builder.add_dir("empty-dir").unwrap();
+        let mut iso = IsoImage::new(Cursor::new(builder.build(Vec::new()).unwrap())).unwrap();
+        assert_eq!(iso.encoding(), Iso9660NameEncoding::Joliet);
+        assert_eq!(iso.volume().volume_id, "CIDATA");
+
+        let root = iso.root();
+        let names: Vec<String> = iso
+            .read_dir(&root)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        assert_eq!(
+            names,
+            ["drivers", "empty", "empty-dir", "one-sector", "user-data"]
+        );
+        for (path, data) in files() {
+            let entry = iso.find_entry(&root, path).unwrap().expect(path);
+            assert_eq!(iso.read_file_bytes(&entry).unwrap(), data, "{path}");
+        }
+
+        let empty_dir = iso.find_entry(&root, "empty-dir").unwrap().unwrap();
+        assert_eq!(empty_dir.kind, EntryKind::Directory);
+        assert!(iso.read_dir(&empty_dir).unwrap().is_empty());
+    }
+
+    #[test]
+    fn same_contents_build_the_same_bytes() {
+        let forward = builder(files());
+        let image = forward.build(Vec::new()).unwrap();
+        assert!(image == forward.build(Vec::new()).unwrap());
+
+        let backward = builder(files().into_iter().rev());
+        assert!(image == backward.build(Vec::new()).unwrap());
+    }
+
+    #[test]
+    fn an_empty_builder_builds_an_empty_volume() {
+        let image = builder([]).build(Vec::new()).unwrap();
+        // Everything up to and including the two root directories.
+        assert_eq!(image.len(), 25 * BYTES_PER_SECTOR);
+        let mut iso = IsoImage::new(Cursor::new(image)).unwrap();
+        let root = iso.root();
+        assert!(iso.read_dir(&root).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_full_sink_is_an_io_error() {
+        let builder = builder(files());
+        let len = builder.build(Vec::new()).unwrap().len();
+        let mut exact = vec![0; len];
+        assert!(builder.build(&mut exact[..]).is_ok());
+        // One byte short, so only the last file's padding fails.
+        assert!(matches!(
+            builder.build(&mut exact[..len - 1]),
+            Err(IsoWriteError::Io(_))
+        ));
     }
 }
