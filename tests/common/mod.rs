@@ -8,11 +8,14 @@ use std::time::UNIX_EPOCH;
 
 use virtci::{global_paths::VciGlobalPaths, run_virtci_with_args, vm_image::list::load_all_images};
 
+pub mod seed;
+
 pub const MANIFEST_DIR: &str = env!("CARGO_MANIFEST_DIR");
 
+/// A downloaded cloud image, from `.ci/upstream/fetch_ubuntu_images.sh` (or `.ps1`).
 pub fn upstream_img_path(file_name: &str) -> PathBuf {
     PathBuf::from(MANIFEST_DIR)
-        .join(".ci/upstream")
+        .join(".ci/upstream/prebuilt")
         .join(file_name)
 }
 
@@ -52,7 +55,8 @@ pub fn test_env(test_name: &str) -> TestEnv {
     TestEnv { test_dir, paths }
 }
 
-/// Registers upstream ubuntu cloud images relative to repo root.
+/// Registers an upstream Ubuntu cloud image, with a cloud-init seed generated into the test's
+/// directory. `image_json` has no seed of its own.
 pub fn register_image(env: &TestEnv, image_name: &str, image_json: &str, image_file: &str) {
     let img = upstream_img_path(image_file);
     assert!(
@@ -61,17 +65,20 @@ pub fn register_image(env: &TestEnv, image_name: &str, image_json: &str, image_f
         img.display()
     );
 
-    if image_is_registered(&env.paths, image_name) {
-        run_virtci_with_args(&env.paths, &["remove", image_name, "--force"]);
-    }
+    let text = std::fs::read_to_string(image_json).expect("Failed to read image json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&text).expect("Failed to parse image json");
+    let seed = seed::write_seed_iso(env);
+    json["backend"]["image"] = slashed(&img).into();
+    json["backend"]["readonly_isos"] = serde_json::json!([slashed(&seed)]);
 
-    run_virtci_with_args(
-        &env.paths,
-        &[
-            "setup", "--qemu", "--from", image_json, "--name", image_name,
-        ],
-    );
-    assert!(image_is_registered(&env.paths, image_name));
+    let patched = env.test_dir.join("image.json");
+    std::fs::write(&patched, json.to_string()).expect("Failed to write image json");
+    register_image_from_json(env, image_name, &patched);
+}
+
+pub fn slashed(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 pub fn register_image_from_json(env: &TestEnv, image_name: &str, image_json: &Path) {

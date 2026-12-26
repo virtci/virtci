@@ -8,7 +8,7 @@ web/dist
 scripts/swtpm
 scripts/libtpms
 tests/temp/
-.ci/upstream/*.img
+.ci/upstream/prebuilt/*.img
 .ci/upstream/*.iso
 !.ci/upstream/seed.iso
 .ci/temp/

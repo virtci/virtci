@@ -138,7 +138,7 @@ fn thorough_workflow(image: String, test_dir: String, crlf_check: &str) -> Strin
         memory: 8G
 
     - name: Verify Online
-      run: curl -fsS --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 http://archive.ubuntu.com/ > /dev/null
+      run: curl -fsS --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 http://archive.ubuntu.com/ubuntu/dists/resolute/Release > /dev/null
 
     - name: Build Artifacts
       run: |

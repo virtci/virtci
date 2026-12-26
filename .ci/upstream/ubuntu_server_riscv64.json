@@ -3,7 +3,7 @@
   "arch": "RISCV64",
   "backend": {
     "type": "qemu",
-    "image": ".ci/upstream/resolute-server-cloudimg-riscv64.img",
+    "image": ".ci/upstream/prebuilt/resolute-server-cloudimg-riscv64.img",
     "uefi": {
       "code": "auto",
       "vars": "auto"
@@ -13,7 +13,7 @@
     "additional_devices": null,
     "tpm": false,
     "nvme": false,
-    "readonly_isos": [".ci/upstream/seed.iso"]
+    "readonly_isos": null
   },
   "ssh": {
     "user": "virtci",

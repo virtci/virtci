@@ -19,8 +19,8 @@ use std::time::{Duration, SystemTime};
 mod common;
 use common::{
     NativeImage, Observation, TestEnv, native_image, read_stamp, register_image,
-    register_image_from_json, remove_image, run_and_observe, stamp_out_dir, stamp_workflow,
-    test_env, write_workflow,
+    register_image_from_json, remove_image, run_and_observe, slashed, stamp_out_dir,
+    stamp_workflow, test_env, write_workflow,
 };
 
 const RETAIN_ENV: &str = "VIRTCI_CACHE_RETAIN_GB";
@@ -33,10 +33,6 @@ fn set_env(key: &str, value: &str) {
 fn unset_env(key: &str) {
     // these tests run single threaded, this is fine.
     unsafe { std::env::remove_var(key) };
-}
-
-fn slashed(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
 }
 
 fn out_dir_str(env: &TestEnv) -> String {
@@ -277,7 +273,7 @@ fn cache_invalidates_on_base_image_change() {
 }
 
 fn write_base_image_json(env: &TestEnv, ni: &NativeImage, base_copy: &Path) -> std::path::PathBuf {
-    let seed = common::upstream_img_path("seed.iso");
+    let seed = common::seed::write_seed_iso(env);
     let json = format!(
         r#"{{
   "os": "Linux",

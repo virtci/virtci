@@ -5,6 +5,8 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
 $BaseUrl = "https://cloud-images.ubuntu.com/resolute/20260921"
+$DestDir = Join-Path $PSScriptRoot "prebuilt"
+New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
 
 $Images = @(
     @{ Name = "resolute-server-cloudimg-amd64.img";  Sha = "2d3b9b1f76fc204f684a2313113b1d7c2b35eabba19cfcbcec5eae2aed3cc853"; Label = "x86_64" }
@@ -13,7 +15,7 @@ $Images = @(
 )
 
 foreach ($img in $Images) {
-    $dest = Join-Path $PSScriptRoot $img.Name
+    $dest = Join-Path $DestDir $img.Name
 
     if (Test-Path $dest) {
         if ((Get-FileHash $dest -Algorithm SHA256).Hash -eq $img.Sha) {
