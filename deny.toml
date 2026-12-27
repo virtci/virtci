@@ -17,6 +17,7 @@ allow = [
   "MPL-2.0",
   "Unicode-3.0",
   "GPL-2.0-only",
+  "CDLA-Permissive-2.0",
 ]
 
 [bans]
