@@ -18,11 +18,7 @@ use std::{
 
 use anyhow::Context;
 use russh::client;
-<<<<<<< HEAD
-use russh::keys::PrivateKeyWithHashAlg;
-=======
 use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate};
->>>>>>> 89e949d (russh stuff)
 
 use crate::{
     VciGlobalPaths,
@@ -1470,11 +1466,7 @@ impl client::Handler for ClientHandler {
     #[allow(clippy::manual_async_fn)]
     fn check_server_key(
         &mut self,
-<<<<<<< HEAD
-        _key: &russh::keys::PublicKeyOrCertificate,
-=======
         _key: &PublicKeyOrCertificate,
->>>>>>> 89e949d (russh stuff)
     ) -> impl std::future::Future<Output = Result<bool, Self::Error>> + Send {
         async { Ok(true) }
     }
