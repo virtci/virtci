@@ -20,9 +20,8 @@ impl Iso9660NameEncoding {
                 if !identifier.len().is_multiple_of(2) {
                     return Err(NameDecodeError::OddJolietLength);
                 }
-                let units = identifier
-                    .chunks_exact(2)
-                    .map(|c| u16::from_be_bytes([c[0], c[1]]));
+                let (units, _) = identifier.as_chunks::<2>();
+                let units = units.iter().map(|&unit| u16::from_be_bytes(unit));
                 char::decode_utf16(units)
                     .collect::<Result<String, _>>()
                     .map_err(|_| NameDecodeError::InvalidUtf16)?

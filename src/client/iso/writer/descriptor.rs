@@ -256,11 +256,9 @@ fn write_text_field(
     match encoding {
         Iso9660NameEncoding::Iso9660 => field.fill(b' '),
         Iso9660NameEncoding::Joliet => {
-            let mut units = field.chunks_exact_mut(2);
-            for unit in &mut units {
-                unit.copy_from_slice(&[0x00, b' ']);
-            }
-            units.into_remainder().fill(0x00);
+            let (units, remainder) = field.as_chunks_mut::<2>();
+            units.fill([0x00, b' ']);
+            remainder.fill(0x00);
         }
     }
     field[..encoded.len()].copy_from_slice(&encoded);

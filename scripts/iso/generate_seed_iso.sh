@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+
+# This script isn't really used anymore now that VirtCI can generate the seed.iso itself, but this
+# is still here for documentation's sake.
+
 set -e
 
 ScriptRoot="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
