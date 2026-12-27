@@ -567,6 +567,11 @@ pub fn find_uefi_firmware(arch: Arch) -> Option<(String, String)> {
                 "/opt/homebrew/share/qemu/edk2-aarch64-code.fd",
                 "/opt/homebrew/share/qemu/edk2-arm-vars.fd",
             ),
+            // QEMU 11.2 renamed its bundled vars file.
+            (
+                "/opt/homebrew/share/qemu/edk2-aarch64-code.fd",
+                "/opt/homebrew/share/qemu/edk2-aarch64-vars.fd",
+            ),
             // Linux (various distros)
             (
                 "/usr/share/AAVMF/AAVMF_CODE.fd",
@@ -580,6 +585,11 @@ pub fn find_uefi_firmware(arch: Arch) -> Option<(String, String)> {
             (
                 "C:\\Program Files\\qemu\\share\\edk2-aarch64-code.fd",
                 "C:\\Program Files\\qemu\\share\\edk2-arm-vars.fd",
+            ),
+            // QEMU 11.2 renamed its bundled vars file.
+            (
+                "C:\\Program Files\\qemu\\share\\edk2-aarch64-code.fd",
+                "C:\\Program Files\\qemu\\share\\edk2-aarch64-vars.fd",
             ),
         ],
         Arch::X64 => vec![
@@ -630,10 +640,20 @@ pub fn find_uefi_firmware(arch: Arch) -> Option<(String, String)> {
                 "/opt/homebrew/share/qemu/edk2-riscv-code.fd",
                 "/opt/homebrew/share/qemu/edk2-riscv-vars.fd",
             ),
+            // QEMU 11.2 renamed its bundled firmware.
+            (
+                "/opt/homebrew/share/qemu/edk2-riscv64-code.fd",
+                "/opt/homebrew/share/qemu/edk2-riscv64-vars.fd",
+            ),
             // Windows
             (
                 "C:\\Program Files\\qemu\\share\\edk2-riscv-code.fd",
                 "C:\\Program Files\\qemu\\share\\edk2-riscv-vars.fd",
+            ),
+            // QEMU 11.2 renamed its bundled firmware.
+            (
+                "C:\\Program Files\\qemu\\share\\edk2-riscv64-code.fd",
+                "C:\\Program Files\\qemu\\share\\edk2-riscv64-vars.fd",
             ),
         ],
     };
