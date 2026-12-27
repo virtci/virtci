@@ -38,10 +38,8 @@ impl IsoSector {
         if part.iter().all(|&x| x == 0) {
             return Ok(None);
         }
-        let s = match str::from_utf8(part) {
-            Ok(string) => string,
-            // if not valid utf8, definitely not valid ascii
-            Err(_) => return Err(IsoStandardIdentifierParseErr::InvalidAscii),
+        let Ok(s) = str::from_utf8(part) else {
+            return Err(IsoStandardIdentifierParseErr::InvalidAscii);
         };
         match IsoStandardIdentifier::from_str(s) {
             Ok(id) => Ok(Some(id)),

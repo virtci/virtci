@@ -17,7 +17,7 @@ impl Tree {
     pub(super) fn new() -> Self {
         Self {
             nodes: vec![Node {
-                link: None,
+                name: None,
                 kind: NodeType::Directory {
                     children: Vec::new(),
                 },
@@ -64,17 +64,6 @@ impl Tree {
         self.node(id)
             .name()
             .expect("the root has no name; only call this on children")
-    }
-
-    /// The parent of `id`. The root's parent is the root itself, which is super weird but is how it
-    /// works.
-    pub(super) fn parent_or_self(&self, id: NodeId) -> NodeId {
-        self.node(id).link.as_ref().map_or(id, |link| link.parent)
-    }
-
-    /// Every node id, root first, in insertion order.
-    pub(super) fn ids(&self) -> impl Iterator<Item = NodeId> + '_ {
-        (0..self.nodes.len()).map(NodeId)
     }
 
     pub(super) fn len(&self) -> usize {
@@ -146,7 +135,7 @@ impl Tree {
     fn push_child(&mut self, parent: NodeId, name: NodeName, kind: NodeType) -> NodeId {
         let id = NodeId(self.nodes.len());
         self.nodes.push(Node {
-            link: Some(ParentLink { parent, name }),
+            name: Some(name),
             kind,
         });
         match &mut self.nodes[parent.0].kind {
@@ -170,24 +159,16 @@ impl NodeId {
 }
 
 pub(super) struct Node {
-    /// `None` only for the root, which has neither a parent nor a name.
-    /// In an actual iso9660, the root's parent is itself but that makes the code messy, so just
-    /// `None`!
-    link: Option<ParentLink>,
+    /// `None` only for the root.
+    name: Option<NodeName>,
     pub(super) kind: NodeType,
 }
 
 impl Node {
     /// `None` for the root.
     pub(super) fn name(&self) -> Option<&NodeName> {
-        self.link.as_ref().map(|link| &link.name)
+        self.name.as_ref()
     }
-}
-
-/// A non-root node's place in the tree. Parent and name always come together.
-struct ParentLink {
-    parent: NodeId,
-    name: NodeName,
 }
 
 /// A validated real name and its Joliet encoding.
@@ -267,19 +248,30 @@ mod tests {
         &t.node(id).name().unwrap().original
     }
 
+    /// The directory that lists `id` as a child. The root is in no directory, so it returns itself.
+    fn parent_or_self(t: &Tree, id: NodeId) -> NodeId {
+        (0..t.len())
+            .map(NodeId)
+            .find(|&dir| match &t.node(dir).kind {
+                NodeType::Directory { children } => children.contains(&id),
+                NodeType::File(_) => false,
+            })
+            .unwrap_or(id)
+    }
+
     #[test]
     fn new_tree_is_just_the_root() {
         let t = Tree::new();
         assert_eq!(t.len(), 1);
         assert!(t.node(NodeId::ROOT).name().is_none());
-        assert_eq!(t.parent_or_self(NodeId::ROOT), NodeId::ROOT);
+        assert_eq!(parent_or_self(&t, NodeId::ROOT), NodeId::ROOT);
     }
 
     #[test]
     fn root_file() {
         let mut t = Tree::new();
         let id = t.add_file("user-data", data(b"#cloud-config\n")).unwrap();
-        assert_eq!(t.parent_or_self(id), NodeId::ROOT);
+        assert_eq!(parent_or_self(&t, id), NodeId::ROOT);
         assert_eq!(name_of(&t, id), "user-data");
         let NodeType::File(file) = &t.node(id).kind else {
             panic!("user-data is a file");
@@ -298,11 +290,11 @@ mod tests {
     fn nested_file_creates_parents_in_order() {
         let mut t = Tree::new();
         let file = t.add_file("a/b/c.txt", empty()).unwrap();
-        let dir_b = t.parent_or_self(file);
-        let dir_a = t.parent_or_self(dir_b);
+        let dir_b = parent_or_self(&t, file);
+        let dir_a = parent_or_self(&t, dir_b);
         assert_eq!(name_of(&t, dir_b), "b");
         assert_eq!(name_of(&t, dir_a), "a");
-        assert_eq!(t.parent_or_self(dir_a), NodeId::ROOT);
+        assert_eq!(parent_or_self(&t, dir_a), NodeId::ROOT);
         assert_eq!(t.len(), 4);
     }
 
@@ -312,7 +304,7 @@ mod tests {
         let dir = t.add_dir("a/b").unwrap();
         assert_eq!(t.add_dir("a/b").unwrap(), dir);
         let file = t.add_file("a/b/f", empty()).unwrap();
-        assert_eq!(t.parent_or_self(file), dir);
+        assert_eq!(parent_or_self(&t, file), dir);
         assert_eq!(t.len(), 4);
     }
 

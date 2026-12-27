@@ -7,13 +7,13 @@ use anyhow::Context;
 
 use crate::{
     client::iso::{extract::efi_boot_arch, filesystem::image::IsoImage},
-    util::cpu_arch::Arch,
+    // util::cpu_arch::Arch,
 };
 
 pub mod encoding;
 pub mod extract;
 pub mod filesystem;
-pub mod installer;
+// pub mod installer;
 pub mod sector;
 pub mod writer;
 
@@ -22,16 +22,16 @@ pub mod writer;
 // https://wiki.osdev.org/ISO_9660
 // https://en.wikipedia.org/wiki/Universal_Disk_Format
 
-pub struct IsoMetadata {
-    arch: Arch,
-    // boot_support: IsoBootSupport,
-}
+// pub struct IsoMetadata {
+//     arch: Arch,
+//     // boot_support: IsoBootSupport,
+// }
 
-pub struct IsoBootSupport {
-    bios: bool,
-    uefi: bool,
-    // track the entries here too?
-}
+// pub struct IsoBootSupport {
+//     bios: bool,
+//     uefi: bool,
+//     // track the entries here too?
+// }
 
 pub fn inspect_iso(file: &Path) -> anyhow::Result<()> {
     let opened_file =

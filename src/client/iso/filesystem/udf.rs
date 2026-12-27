@@ -1,6 +1,9 @@
 // Copyright (C) 2026 gabkhanfig
 // SPDX-License-Identifier: GPL-2.0-only
 
+// https://wiki.osdev.org/UDF
+
+use std::fmt::Write;
 use std::io::{Read, Seek, SeekFrom};
 
 use anyhow::Context;
@@ -9,8 +12,6 @@ use crate::client::iso::{
     filesystem::{AbsoluteSector, Extent},
     sector::BYTES_PER_SECTOR,
 };
-
-/// https://wiki.osdev.org/UDF
 
 /// This is the first sector where the AVDP should exist.
 /// If it's not there, check the final sector (N). If it's not there too,
@@ -41,14 +42,18 @@ impl AnchorVolumeDescriptorPointer {
 
     /// Only the AVDP specific checks. The descriptor tag itself (checksum, identifier, version,
     /// location, CRC) is checked by [`DescriptorTag::validate_sector`] on the raw bytes.
-    fn validate(self: &Self) -> anyhow::Result<()> {
+    fn validate(&self) -> anyhow::Result<()> {
         // Each descriptor sequence apparently needs to cover 16 sectors
-        if self.main_volume_descriptor_sequence.len < (16 * BYTES_PER_SECTOR as u32) {
+        if self.main_volume_descriptor_sequence.len
+            < (16 * u32::try_from(BYTES_PER_SECTOR).unwrap())
+        {
             anyhow::bail!(
                 "Main volume descriptor sequence must be at least 16 sectors for anchor volume descriptor pointer"
             );
         }
-        if self.reserve_volume_descriptor_sequence.len < (16 * BYTES_PER_SECTOR as u32) {
+        if self.reserve_volume_descriptor_sequence.len
+            < (16 * u32::try_from(BYTES_PER_SECTOR).unwrap())
+        {
             anyhow::bail!(
                 "Reserve volume descriptor sequence must be at least 16 sectors for anchor volume descriptor pointer"
             );
@@ -60,7 +65,7 @@ impl AnchorVolumeDescriptorPointer {
     fn from_full_stream_helper<T: Seek + Read>(stream: &mut T) -> anyhow::Result<Self> {
         // only need 512 bytes
         let total_sectors = stream.seek(SeekFrom::End(0))? / BYTES_PER_SECTOR as u64;
-        if total_sectors <= FIRST_ANCHOR_VOLUME_DESCRIPTOR_POINTER_SECTOR.0 as u64 + 1 {
+        if total_sectors <= u64::from(FIRST_ANCHOR_VOLUME_DESCRIPTOR_POINTER_SECTOR.0) + 1 {
             anyhow::bail!("Not enough sectors for UDF");
         }
         let end_sector = AbsoluteSector(
@@ -84,7 +89,7 @@ impl AnchorVolumeDescriptorPointer {
                     UdfSectorType::AnchorVolumeDescriptorPointer,
                     sector.0,
                 )?;
-                let avdp = Self::from_bytes_unvalidated(buffer);
+                let avdp = Self::from_bytes_unvalidated(&buffer);
                 avdp.validate()?;
                 Ok(avdp)
             })();
@@ -95,14 +100,15 @@ impl AnchorVolumeDescriptorPointer {
             }
         }
 
-        let details: String = failures
-            .iter()
-            .map(|(sector, e)| format!("\n  sector {}: {e:#}", sector.0))
-            .collect();
+        let mut details = String::new();
+        for (sector, e) in &failures {
+            write!(details, "\n  sector {}: {e:#}", sector.0)
+                .expect("writing to a String can't fail");
+        }
         anyhow::bail!("No valid UDF anchor volume descriptor pointer found:{details}");
     }
 
-    fn from_bytes_unvalidated(bytes: [u8; 512]) -> Self {
+    fn from_bytes_unvalidated(bytes: &[u8; 512]) -> Self {
         let mut reserved: [u8; 480] = [0; 480];
         reserved[..480].copy_from_slice(
             &bytes[std::mem::size_of::<DescriptorTag>()
@@ -198,10 +204,10 @@ impl DescriptorTag {
     /// # Arguments
     ///
     /// - `sector_bytes` The raw descriptor bytes, starting with the tag. Must contain at least
-    /// `16 + descriptor_crc_len` bytes, so normally the whole sector.
+    ///   `16 + descriptor_crc_len` bytes, so normally the whole sector.
     /// - `expected_tag_identifier` What kind of descriptor this should be.
     /// - `expected_location` The sector this was read from. Every tag records its own location
-    /// (relative to the partition for descriptors inside one).
+    ///   (relative to the partition for descriptors inside one).
     fn validate_sector(
         sector_bytes: &[u8],
         expected_tag_identifier: UdfSectorType,
@@ -302,7 +308,7 @@ pub struct LbAddr {
 fn crc16ccitt(data: &[u8]) -> u16 {
     let mut crc = 0u16;
     for &b in data {
-        crc ^= (b as u16) << 8;
+        crc ^= u16::from(b) << 8;
         for _ in 0..8 {
             crc = if crc & 0x8000 != 0 {
                 (crc << 1) ^ 0x1021
@@ -404,7 +410,7 @@ mod tests {
         let bytes = build_avdp(256, 496);
         DescriptorTag::validate_sector(&bytes, UdfSectorType::AnchorVolumeDescriptorPointer, 256)
             .unwrap();
-        AnchorVolumeDescriptorPointer::from_bytes_unvalidated(bytes)
+        AnchorVolumeDescriptorPointer::from_bytes_unvalidated(&bytes)
             .validate()
             .unwrap();
     }

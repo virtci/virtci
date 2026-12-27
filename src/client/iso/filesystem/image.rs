@@ -66,7 +66,7 @@ impl<R: Read + Seek> IsoImage<R> {
                 debug_assert_eq!(dir.extents.len(), 1);
                 dir.extents[0]
             }
-            _ => return Err(IsoError::NotADirectory),
+            EntryKind::File => return Err(IsoError::NotADirectory),
         };
         let records = read_directory_records(&mut self.stream, descriptor)?;
         match &self.tree {
@@ -188,7 +188,7 @@ impl DataExtent {
 
     /// How many whole sectors the data spans. The last one may be partly used.
     pub fn sectors(&self) -> u32 {
-        self.len.div_ceil(BYTES_PER_SECTOR as u32)
+        self.len.div_ceil(u32::try_from(BYTES_PER_SECTOR).unwrap())
     }
 
     pub fn from_record(r: &FileSystemRecord, total_image_sectors: u32) -> Result<Self, IsoError> {

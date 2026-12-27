@@ -213,7 +213,9 @@ impl<'s> Layout<'s> {
 
 /// Sectors one copy (L or M) of a path table takes. Never 0: a table always holds the root.
 fn path_table_sectors(table: &PathTable<'_>) -> NonZeroU32 {
-    let sectors = table.byte_len().div_ceil(BYTES_PER_SECTOR as u32);
+    let sectors = table
+        .byte_len()
+        .div_ceil(u32::try_from(BYTES_PER_SECTOR).unwrap());
     NonZeroU32::new(sectors).expect("a path table always holds the root")
 }
 
@@ -228,7 +230,7 @@ fn place_directories(
         let sectors = directory_sectors(visit.directory)?;
         let len = sectors
             .get()
-            .checked_mul(BYTES_PER_SECTOR as u32)
+            .checked_mul(u32::try_from(BYTES_PER_SECTOR).unwrap())
             .ok_or(IsoBuilderErr::ImageTooLarge)?;
         let start = allocator.allocate(sectors)?;
         extents.insert(visit.directory.id(), DataExtent { start, len });
@@ -270,7 +272,10 @@ fn place_files(
         let NodeType::File(data) = &tree.node(id).kind else {
             unreachable!("an entry without a sorted directory is a file");
         };
-        let extent = match NonZeroU32::new(data.len().div_ceil(BYTES_PER_SECTOR as u32)) {
+        let extent = match NonZeroU32::new(
+            data.len()
+                .div_ceil(u32::try_from(BYTES_PER_SECTOR).unwrap()),
+        ) {
             None => DataExtent::EMPTY,
             Some(sectors) => {
                 order.push(id);

@@ -17,7 +17,7 @@ impl Iso9660NameEncoding {
                 String::from_utf8(identifier.to_vec()).expect("ASCII is valid UTF-8")
             }
             Self::Joliet => {
-                if identifier.len() % 2 != 0 {
+                if !identifier.len().is_multiple_of(2) {
                     return Err(NameDecodeError::OddJolietLength);
                 }
                 let units = identifier

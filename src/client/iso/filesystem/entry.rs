@@ -59,9 +59,9 @@ impl Entry {
         }
 
         Ok(Entry {
-            name: "".to_string(),
+            name: String::new(),
             kind: EntryKind::Directory,
-            extents: vec![DataExtent::from_record(&root_record, total_image_sectors)?],
+            extents: vec![DataExtent::from_record(root_record, total_image_sectors)?],
         })
     }
 
@@ -193,7 +193,7 @@ impl Run {
                 what: "Previous extent too small",
             });
         }
-        if previous_extent.len as usize % BYTES_PER_SECTOR != 0 {
+        if !(previous_extent.len as usize).is_multiple_of(BYTES_PER_SECTOR) {
             return Err(IsoError::Malformed {
                 sector,
                 what: "Previous extent must be a multiple of BYTES_PER_SECTOR",
@@ -244,13 +244,13 @@ pub fn group_into_entries(
 
         let run = match pending.take() {
             Some(run) => run.continue_with(&record, identifier, sector, total_image_sectors)?,
-            None => Run::start(&record, &identifier, sector, total_image_sectors)?,
+            None => Run::start(&record, identifier, sector, total_image_sectors)?,
         };
 
         if record.is_final_record() {
-            entries.push(run.finish(encoding)?)
+            entries.push(run.finish(encoding)?);
         } else {
-            pending = Some(run)
+            pending = Some(run);
         }
     }
 

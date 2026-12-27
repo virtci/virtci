@@ -24,7 +24,7 @@ pub struct AbsoluteSector(pub u32);
 impl AbsoluteSector {
     /// Byte offset from the start of the image, for seeking.
     pub fn byte_offset(self) -> u64 {
-        self.0 as u64 * BYTES_PER_SECTOR as u64
+        u64::from(self.0) * BYTES_PER_SECTOR as u64
     }
 }
 
@@ -136,47 +136,43 @@ impl VolumeDescriptorSet {
             }
             match sector.standard_identifier() {
                 Ok(Some(id)) => {
-                    match sector.volume_descriptor_sector_type() {
-                        Ok(t) => {
-                            if t == Iso9660SectorType::PrimaryVolumeDescriptor
-                                && id == IsoStandardIdentifier::CD001
-                            {
-                                if primary_sector.is_some() {
-                                    return Err(IsoError::Malformed {
-                                        sector: lba,
-                                        what: "Found two primary volume descriptors",
-                                    });
-                                }
-                                primary_sector = Some(lba);
+                    if let Ok(t) = sector.volume_descriptor_sector_type() {
+                        if t == Iso9660SectorType::PrimaryVolumeDescriptor
+                            && id == IsoStandardIdentifier::CD001
+                        {
+                            if primary_sector.is_some() {
+                                return Err(IsoError::Malformed {
+                                    sector: lba,
+                                    what: "Found two primary volume descriptors",
+                                });
                             }
-                            if t == Iso9660SectorType::BootRecord
-                                && id == IsoStandardIdentifier::CD001
-                            {
-                                if sector.bytes[7..30] == *b"EL TORITO SPECIFICATION" {
-                                    if el_torito_boot_record_sector.is_some() {
-                                        return Err(IsoError::Malformed {
-                                            sector: lba,
-                                            what: "Found two el torito boot record sectors",
-                                        });
-                                    }
-                                    el_torito_boot_record_sector = Some(lba);
-                                }
-                            }
-                            if t == Iso9660SectorType::SupplementaryVolumeDescriptor
-                                && id == IsoStandardIdentifier::CD001
-                                && is_joliet_escape(&sector.bytes[88..91])
-                            {
-                                if joliet_sector.is_some() {
-                                    return Err(IsoError::Malformed {
-                                        sector: lba,
-                                        what: "Found two joliet supplementary volume descriptors",
-                                    });
-                                }
-                                joliet_sector = Some(lba);
-                            }
+                            primary_sector = Some(lba);
                         }
-                        _ => (),
-                    };
+                        if t == Iso9660SectorType::BootRecord
+                            && id == IsoStandardIdentifier::CD001
+                            && sector.bytes[7..30] == *b"EL TORITO SPECIFICATION"
+                        {
+                            if el_torito_boot_record_sector.is_some() {
+                                return Err(IsoError::Malformed {
+                                    sector: lba,
+                                    what: "Found two el torito boot record sectors",
+                                });
+                            }
+                            el_torito_boot_record_sector = Some(lba);
+                        }
+                        if t == Iso9660SectorType::SupplementaryVolumeDescriptor
+                            && id == IsoStandardIdentifier::CD001
+                            && is_joliet_escape(&sector.bytes[88..91])
+                        {
+                            if joliet_sector.is_some() {
+                                return Err(IsoError::Malformed {
+                                    sector: lba,
+                                    what: "Found two joliet supplementary volume descriptors",
+                                });
+                            }
+                            joliet_sector = Some(lba);
+                        }
+                    }
                     found_identifiers.push((lba, id));
                 }
                 _ => break,
@@ -203,20 +199,20 @@ impl VolumeDescriptorSet {
                 continue;
             }
 
-            if inside_extended_area {
-                if id == IsoStandardIdentifier::NSR02 || id == IsoStandardIdentifier::NSR03 {
-                    if found_nsr_revision.is_some() {
-                        return Err(IsoError::Malformed {
-                            sector: lba,
-                            what: "Found two NSR revisions in the UDF extended area",
-                        });
-                    }
-                    found_nsr_revision = Some(match id {
-                        IsoStandardIdentifier::NSR02 => NsrRevision::NSR02,
-                        IsoStandardIdentifier::NSR03 => NsrRevision::NSR03,
-                        _ => unreachable!(),
+            if inside_extended_area
+                && (id == IsoStandardIdentifier::NSR02 || id == IsoStandardIdentifier::NSR03)
+            {
+                if found_nsr_revision.is_some() {
+                    return Err(IsoError::Malformed {
+                        sector: lba,
+                        what: "Found two NSR revisions in the UDF extended area",
                     });
                 }
+                found_nsr_revision = Some(match id {
+                    IsoStandardIdentifier::NSR02 => NsrRevision::NSR02,
+                    IsoStandardIdentifier::NSR03 => NsrRevision::NSR03,
+                    _ => unreachable!(),
+                });
             }
 
             if id == IsoStandardIdentifier::TEA01 {
@@ -240,11 +236,7 @@ pub enum NsrRevision {
 }
 
 fn is_joliet_escape(bytes: &[u8]) -> bool {
-    if bytes == *b"%/@" || bytes == *b"%/C" || bytes == *b"%/E" {
-        true
-    } else {
-        false
-    }
+    bytes == *b"%/@" || bytes == *b"%/C" || bytes == *b"%/E"
 }
 
 /// A record for something on the filesystem.
@@ -421,7 +413,11 @@ impl FileSystemRecord {
     /// the identifier, a pad byte when the identifier length is even, then the system use area.
     /// Not checked against the 255-byte limit; [`FileSystemRecord::to_bytes`] does that.
     pub const fn encoded_len(identifier_len: usize, system_use_len: usize) -> usize {
-        let padding = if identifier_len % 2 == 0 { 1 } else { 0 };
+        let padding = if identifier_len.is_multiple_of(2) {
+            1
+        } else {
+            0
+        };
         DIRECTORY_RECORD_FIXED_LEN + identifier_len + padding + system_use_len
     }
 
@@ -431,7 +427,7 @@ impl FileSystemRecord {
         let name = self.file_identifier.as_bytes();
         let name_len =
             u8::try_from(name.len()).map_err(|_| FileSystemRecordWriteError::NameTooLong)?;
-        let padding = usize::from(name.len() % 2 == 0);
+        let padding = usize::from(name.len().is_multiple_of(2));
         let total = Self::encoded_len(name.len(), self.system_use.len());
         let len = u8::try_from(total).map_err(|_| FileSystemRecordWriteError::RecordTooLong)?;
 

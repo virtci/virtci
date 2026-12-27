@@ -42,6 +42,7 @@ impl<W: Write> SectorWriter<W> {
     }
 
     /// The next sector to be written.
+    #[cfg(test)]
     pub(super) fn position(&self) -> AbsoluteSector {
         self.position
     }

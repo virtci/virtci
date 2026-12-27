@@ -33,6 +33,7 @@ impl<'t> SortedTree<'t> {
         self.tree
     }
 
+    #[cfg(test)]
     pub(super) fn root(&self) -> &SortedDirectory {
         &self.root
     }
