@@ -1121,7 +1121,7 @@ fn setup_uefi(
         && crate::vm_image::is_maybe_secure_boot_firmware(uefi);
 
     let substitute = if wants_substitute {
-        super::binaries::find_non_secboot_firmware(arch, exec_target)
+        super::binaries::find_non_secboot_firmware(arch, exec_target, &paths.temp)?
     } else {
         None
     };

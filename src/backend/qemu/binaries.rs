@@ -481,10 +481,11 @@ fn ensure_tpm_support(binary: &str, exec_target: &HostExecTarget) -> anyhow::Res
 pub fn find_non_secboot_firmware(
     arch: Arch,
     exec_target: &HostExecTarget,
-) -> Option<(String, String)> {
+    temp: &Path,
+) -> anyhow::Result<Option<(String, String)>> {
     // Secure Boot is an x86_64 Windows VM concern.
     if !matches!(arch, Arch::X64) {
-        return None;
+        return Ok(None);
     }
 
     let candidates: &[(&str, &str)] = if matches!(exec_target, HostExecTarget::WindowsNative) {
@@ -513,10 +514,18 @@ pub fn find_non_secboot_firmware(
         ]
     };
 
-    candidates
+    let found = candidates
         .iter()
         .find(|(code, vars)| firmware_pair_exists(exec_target, code, vars))
-        .map(|(code, vars)| ((*code).to_string(), (*vars).to_string()))
+        .map(|(code, vars)| ((*code).to_string(), (*vars).to_string()));
+
+    if found.is_none() && matches!(exec_target, HostExecTarget::WindowsNative) {
+        return super::ovmf_vars::bundled_x64_with_generated_vars(
+            super::ovmf_vars::WINDOWS_QEMU_SHARE,
+            temp,
+        );
+    }
+    Ok(found)
 }
 
 fn firmware_pair_exists(exec_target: &HostExecTarget, code: &str, vars: &str) -> bool {
