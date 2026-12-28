@@ -12,6 +12,7 @@ pub mod transfer_lock;
 pub mod util;
 pub mod vm_image;
 // pub mod web;
+pub mod client;
 pub mod yaml;
 
 use anyhow::Context;
@@ -167,6 +168,12 @@ fn run_virtci(paths: &VciGlobalPaths, args: cli::Args) {
 
             // web::serve(&config);
             println!("soon!");
+        }
+        Some(cli::Command::InspectIso(iso_args)) => {
+            if let Err(e) = client::iso::inspect_iso(&iso_args.file) {
+                eprintln!("Failed to inspect ISO: {e:#}");
+                std::process::exit(1);
+            }
         }
     }
 }

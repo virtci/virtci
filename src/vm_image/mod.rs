@@ -383,7 +383,7 @@ pub fn run_from_file(
     }
 
     validate_image_name(&config.name, paths)?;
-    resolve_config_paths(&mut config)?;
+    resolve_config_paths(&mut config, &paths.temp)?;
     let dest_home = if system {
         paths.system_home.clone()
     } else {
@@ -397,7 +397,7 @@ pub fn run_from_file(
     Ok(())
 }
 
-fn resolve_config_paths(config: &mut ImageDescription) -> Result<(), String> {
+fn resolve_config_paths(config: &mut ImageDescription, temp: &Path) -> Result<(), String> {
     if let Some(ref key) = config.ssh.key {
         config.ssh.key = Some(resolve_path(key, "SSH key")?);
     }
@@ -409,12 +409,14 @@ fn resolve_config_paths(config: &mut ImageDescription) -> Result<(), String> {
             if let Some(ref uefi) = qemu.uefi {
                 let is_auto = uefi.code == "auto" || uefi.vars == "auto";
                 let (code, vars) = if is_auto {
-                    setup_qemu::find_uefi_firmware(config.arch).ok_or_else(|| {
-                        format!(
-                            "UEFI set to 'auto' but no firmware found for {:?} on this system",
-                            config.arch
-                        )
-                    })?
+                    setup_qemu::find_uefi_firmware(config.arch, temp)
+                        .map_err(|e| format!("{e:#}"))?
+                        .ok_or_else(|| {
+                            format!(
+                                "UEFI set to 'auto' but no firmware found for {:?} on this system",
+                                config.arch
+                            )
+                        })?
                 } else {
                     (
                         resolve_path(&uefi.code, "UEFI code")?,

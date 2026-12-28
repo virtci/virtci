@@ -12,7 +12,7 @@ ubuntu-check-arm64:
           - .github
           - docs
           - target
-          - .ci/upstream/*.img
+          - .ci/upstream/prebuilt/*.img
           - .ci/temp
 
     - name: Install Rust

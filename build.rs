@@ -35,8 +35,9 @@ fn emit_git_version() {
         .output()
         .ok()
         .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
-        .unwrap_or_default();
+        .map_or_else(String::new, |out| {
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        });
 
     println!("cargo:rustc-env=VIRTCI_GIT_DESCRIBE={describe}");
 }

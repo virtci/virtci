@@ -18,7 +18,7 @@ use std::{
 
 use anyhow::Context;
 use russh::client;
-use russh::keys::PrivateKeyWithHashAlg;
+use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 
 use crate::{
     VciGlobalPaths,
@@ -1466,7 +1466,7 @@ impl client::Handler for ClientHandler {
     #[allow(clippy::manual_async_fn)]
     fn check_server_key(
         &mut self,
-        _key: &russh::keys::PublicKeyOrCertificate,
+        _key: &PublicKeyOrCertificate,
     ) -> impl std::future::Future<Output = Result<bool, Self::Error>> + Send {
         async { Ok(true) }
     }
@@ -1499,13 +1499,11 @@ impl std::error::Error for ConnectError {}
 /// A single SSH connect and authenticate, with no retry and no timeout of its own. Wrapped by
 /// callers.
 pub async fn connect(ssh: &SshTarget) -> Result<client::Handle<ClientHandler>, ConnectError> {
-    let mut config = client::Config {
-        inactivity_timeout: None,
-        // make the connection itself a little more resilient from random NAT failures or whatever.
-        keepalive_interval: Some(std::time::Duration::from_secs(15)),
-        keepalive_max: 6,
-        ..Default::default()
-    };
+    let mut config = client::Config::default();
+    config.inactivity_timeout = None;
+    // make the connection itself a little more resilient from random NAT failures or whatever.
+    config.keepalive_interval = Some(std::time::Duration::from_secs(15));
+    config.keepalive_max = 6;
 
     // https://github.com/Eugeny/tabby/issues/10780
     config.preferred.compression = (&[russh::compression::NONE]).into();

@@ -7,6 +7,8 @@ set -eu
 BaseUrl="https://cloud-images.ubuntu.com/resolute/20260921"
 
 ScriptRoot="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DestDir="$ScriptRoot/prebuilt"
+mkdir -p "$DestDir"
 
 Images=(
     "resolute-server-cloudimg-amd64.img|2d3b9b1f76fc204f684a2313113b1d7c2b35eabba19cfcbcec5eae2aed3cc853|x86_64"
@@ -20,7 +22,7 @@ file_sha256() {
 
 for entry in "${Images[@]}"; do
     IFS='|' read -r Name Sha Label <<< "$entry"
-    dest="$ScriptRoot/$Name"
+    dest="$DestDir/$Name"
 
     if [ -f "$dest" ]; then
         if [ "$(file_sha256 "$dest")" = "$Sha" ]; then

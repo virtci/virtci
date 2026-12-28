@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 #[repr(i32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Hash)]
 // All `unsafe` usage is just FFI in `src/util/exec_built_cpu_arch.c`, and is fully
 // validated, so it's fine.
 #[allow(clippy::unsafe_derive_deserialize)]
@@ -82,6 +82,15 @@ impl Arch {
             183 => Some(Arch::ARM64),   // EM_AARCH64
             243 => Some(Arch::RISCV64), // EM_RISCV
             _ => None,
+        }
+    }
+
+    pub fn from_pe32_machine_field(value: u16) -> Option<Arch> {
+        match value {
+            0x8664 => Some(Arch::X64),
+            0xAA64 => Some(Arch::ARM64),
+            0x5064 => Some(Arch::RISCV64),
+            _ => None, // not supported currently
         }
     }
 

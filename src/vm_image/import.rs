@@ -93,15 +93,19 @@ fn warn_if_unsupported_secure_boot(desc: &ImageDescription, paths: &VciGlobalPat
         }
     };
     #[cfg(not(target_os = "windows"))]
-    let exec_target = {
-        let _ = paths;
-        crate::vm_image::HostExecTarget::Linux
-    };
+    let exec_target = crate::vm_image::HostExecTarget::Linux;
 
     let configured = crate::vm_image::export::filename_of(&uefi.code);
-    if let Some((code, vars)) =
-        crate::backend::qemu::binaries::find_non_secboot_firmware(desc.arch, &exec_target)
-    {
+    let substitute = crate::backend::qemu::binaries::find_non_secboot_firmware(
+        desc.arch,
+        &exec_target,
+        &paths.temp,
+    )
+    .unwrap_or_else(|e| {
+        eprintln!("Warning: {e:#}");
+        None
+    });
+    if let Some((code, vars)) = substitute {
         eprintln!("This image's UEFI firmware appears to use Secure Boot ({configured}).");
         eprintln!(
             "Secure Boot is not supported on Windows or WSL2 because they lack SMM. Non-secure boot UEFI firmware will be used instead."

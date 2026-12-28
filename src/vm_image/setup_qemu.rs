@@ -1,11 +1,12 @@
 // Copyright (C) 2026 gabkhanfig
 // SPDX-License-Identifier: GPL-2.0-only
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 
 use crate::VciGlobalPaths;
+use crate::backend::qemu::ovmf_vars;
 use crate::vm_image::{
     Arch, BackendConfig, GuestOs, ImageDescription, QemuConfig, SshConfig, UefiSplit, expand_path,
     localize_uefi_vars, read_line, read_line_with_default, save_config, validate_image_name,
@@ -36,7 +37,7 @@ pub fn run_interactive_setup(paths: &VciGlobalPaths, system: bool) -> anyhow::Re
     let arch = prompt_architecture()?;
     let image_path = prompt_image_path()?;
     let ssh = prompt_ssh_config()?;
-    let uefi = prompt_uefi_config(guest_os, arch)?;
+    let uefi = prompt_uefi_config(guest_os, arch, &paths.temp)?;
     let (tpm, nvme, cpu_model, additional_drives, additional_devices, readonly_isos) =
         prompt_advanced_options(guest_os, arch)?;
 
@@ -476,7 +477,7 @@ fn prompt_ssh_config() -> anyhow::Result<SshConfig> {
 }
 
 /// Step 6
-fn prompt_uefi_config(os: GuestOs, arch: Arch) -> anyhow::Result<Option<UefiSplit>> {
+fn prompt_uefi_config(os: GuestOs, arch: Arch, temp: &Path) -> anyhow::Result<Option<UefiSplit>> {
     println!("Step 6: UEFI Configuration");
 
     if matches!(os, GuestOs::Windows) {
@@ -511,7 +512,7 @@ fn prompt_uefi_config(os: GuestOs, arch: Arch) -> anyhow::Result<Option<UefiSpli
 
     println!();
 
-    let defaults = find_uefi_firmware(arch);
+    let defaults = find_uefi_firmware(arch, temp)?;
 
     let default_code: Option<&str> = defaults.as_ref().map(|(code, _)| code.as_str());
     let default_vars: Option<&str> = defaults.as_ref().map(|(_, vars)| vars.as_str());
@@ -559,13 +560,19 @@ fn prompt_uefi_file(label: &str, default: Option<&str>) -> anyhow::Result<String
 }
 
 /// The 4M variants seem to work best for x64? Maybe? This will try to find the firmware.
-pub fn find_uefi_firmware(arch: Arch) -> Option<(String, String)> {
+/// `temp` is where a vars file is generated if QEMU only bundles the code. See [`ovmf_vars`].
+pub fn find_uefi_firmware(arch: Arch, temp: &Path) -> anyhow::Result<Option<(String, String)>> {
     let candidates: Vec<(&str, &str)> = match arch {
         Arch::ARM64 => vec![
             // macOS Homebrew
             (
                 "/opt/homebrew/share/qemu/edk2-aarch64-code.fd",
                 "/opt/homebrew/share/qemu/edk2-arm-vars.fd",
+            ),
+            // QEMU 11.2 renamed its bundled vars file.
+            (
+                "/opt/homebrew/share/qemu/edk2-aarch64-code.fd",
+                "/opt/homebrew/share/qemu/edk2-aarch64-vars.fd",
             ),
             // Linux (various distros)
             (
@@ -580,6 +587,11 @@ pub fn find_uefi_firmware(arch: Arch) -> Option<(String, String)> {
             (
                 "C:\\Program Files\\qemu\\share\\edk2-aarch64-code.fd",
                 "C:\\Program Files\\qemu\\share\\edk2-arm-vars.fd",
+            ),
+            // QEMU 11.2 renamed its bundled vars file.
+            (
+                "C:\\Program Files\\qemu\\share\\edk2-aarch64-code.fd",
+                "C:\\Program Files\\qemu\\share\\edk2-aarch64-vars.fd",
             ),
         ],
         Arch::X64 => vec![
@@ -630,21 +642,43 @@ pub fn find_uefi_firmware(arch: Arch) -> Option<(String, String)> {
                 "/opt/homebrew/share/qemu/edk2-riscv-code.fd",
                 "/opt/homebrew/share/qemu/edk2-riscv-vars.fd",
             ),
+            // QEMU 11.2 renamed its bundled firmware.
+            (
+                "/opt/homebrew/share/qemu/edk2-riscv64-code.fd",
+                "/opt/homebrew/share/qemu/edk2-riscv64-vars.fd",
+            ),
             // Windows
             (
                 "C:\\Program Files\\qemu\\share\\edk2-riscv-code.fd",
                 "C:\\Program Files\\qemu\\share\\edk2-riscv-vars.fd",
+            ),
+            // QEMU 11.2 renamed its bundled firmware.
+            (
+                "C:\\Program Files\\qemu\\share\\edk2-riscv64-code.fd",
+                "C:\\Program Files\\qemu\\share\\edk2-riscv64-vars.fd",
             ),
         ],
     };
 
     for (code, vars) in candidates {
         if std::path::Path::new(code).exists() && std::path::Path::new(vars).exists() {
-            return Some((code.to_string(), vars.to_string()));
+            return Ok(Some((code.to_string(), vars.to_string())));
         }
     }
 
-    None
+    if matches!(arch, Arch::X64) {
+        for share_dir in [
+            ovmf_vars::HOMEBREW_QEMU_SHARE,
+            ovmf_vars::WINDOWS_QEMU_SHARE,
+        ] {
+            let found = ovmf_vars::bundled_x64_with_generated_vars(share_dir, temp)?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+    }
+
+    Ok(None)
 }
 
 /// Step 7

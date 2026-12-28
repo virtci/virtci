@@ -41,8 +41,7 @@ fn tart_vm_disk_img(vm_name: &str) -> PathBuf {
     let home = std::env::var_os("TART_HOME").map_or_else(
         || {
             std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_default()
+                .map_or_else(PathBuf::new, PathBuf::from)
                 .join(".tart")
         },
         PathBuf::from,

@@ -6,13 +6,16 @@ VirtCI adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-`virtci --version` and `virtci -V` to be consistent with other CLI tools.
+- `virtci --version` and `virtci -V` to be consistent with other CLI tools.
 
 ### Fixed
 
 - Fixed Windows booting TCG VMs sometimes failing with `-icount` due to being far too slow.
 - Fixed x86_64 Windows VMs running in Linux causing a massive slowdown to anything timer-heavy, such as nested QEMU TCG VMs.
   - By default, now use `hv-relaxed,hv-vapic,hv-spinlocks=0x1fff,hv-vpindex,hv-runtime,hv-synic,hv-stimer,hv-time,hv-frequencies,hv-tlbflush,hv-ipi` for the QEMU CPU model for a Windows VM.
+- Fixed UEFI firmware not being found with QEMU 11.2 on macOS and Windows hosts.
+  - QEMU renamed its bundled arm64 vars, and riscv64 code and vars files.
+  - QEMU no longer bundles a vars file for x64, so VirtCI now generates an identical blank one when it is missing.
 
 ## Version 0.4.0 - 2026-07-27
 
